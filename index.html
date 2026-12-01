@@ -1230,6 +1230,9 @@ de:{
   gdriveContinue:'Mit Google Drive weiterarbeiten',
   gdriveMatrices:'Matrizen in Google Drive', gdriveNewMatrix:'+ Neue Matrix in Google Drive', newMatrixTitle:'Neue Matrix',
   gdriveNewDone:'Neue Matrix in Google Drive angelegt. Gib ihr oben einen Namen.', gdriveOpened:n=>'Geöffnet: '+n,
+  gdriveDeleteMatrix:'Diese Matrix löschen', gdriveDeleteT:'Kommt in den Papierkorb von Google Drive und lässt sich dort 30 Tage lang wiederherstellen',
+  gdriveDeleted:n=>'«'+n+'» gelöscht', gdriveGone:n=>'Die Matrix wurde gelöscht. Geöffnet: '+n,
+  gdriveDeleteLast:'Das ist deine einzige Matrix in Google Drive. Lege zuerst eine neue an oder trenne Google Drive.',
   gdriveSwitchBlocked:'Die aktuelle Matrix ist noch nicht in Google Drive gespeichert. Wechseln geht wieder, sobald die Verbindung steht.',
   syncLost:'Google Drive getrennt: Änderungen werden nicht synchronisiert.',
   syncStale:time=>'Seit '+time+' nicht mit Google Drive synchronisiert. Änderungen sind nur auf diesem Gerät.',
@@ -1319,7 +1322,7 @@ de:{
     <li><b>Schritte</b>: In der Aufgabe <b>+</b> neben „Schritte“, oder eine Aufgabe mitten auf eine andere ziehen. <b>▸</b> auf der Karte klappt sie auf, <b>✓</b> hakt einen Schritt ab und bringt seine Münzen. Mit Schritten zahlen nur die Schritte, jeder mit seinem eigenen Wert. Schritte haben keine eigene Frist und Wiederholung. Die Aufgabe schliesst du selbst ab.</li>
     <li class="help-save"></li>
     <li><b>Arbeitsbereich</b>: Unter „Labels“ ein Label als Arbeitsbereich wählen: Dann siehst du nur dessen Aufgaben, neue bekommen das Label. Gilt in diesem Fenster, bis du es schliesst.</li>
-    <li><b>Mehrere Matrizen</b>: Mit Google Drive legt „Datei → Neu“ eine weitere Matrix an, z. B. Arbeit und Privat. Wechseln im Menü „Datei“ (Handy: ☰). Jede Matrix darf in ihrem eigenen Fenster offen sein.</li>
+    <li><b>Mehrere Matrizen</b>: Mit Google Drive legt „Datei → Neu“ eine weitere Matrix an, z. B. Arbeit und Privat. Wechseln im Menü „Datei“ (Handy: ☰). Dort auch „Diese Matrix löschen“ (kommt in den Drive-Papierkorb). Jede Matrix darf in ihrem eigenen Fenster offen sein.</li>
     <li><b>⚙ Einstellungen</b>: Grösse, Achsen, Labels, Goldmünzen, Farben und Schrift.</li>
     <li><b>Tasten</b>: <kbd>N</kbd> neue Aufgabe, <kbd>Strg</kbd>+<kbd>Z</kbd> rückgängig, <kbd>Strg</kbd>+<kbd>S</kbd> speichern, <kbd>Alt</kbd>+<kbd>A</kbd> Achsen.</li>
     <li><b>Datenschutz</b>: Deine Daten bleiben auf deinem Gerät und, wenn verbunden, in deinem Google Drive (<a href="privacy.html" target="_blank" rel="noopener">Details</a>). Ohne Gewähr.</li>`
@@ -1384,6 +1387,9 @@ en:{
   gdriveContinue:'Continue with Google Drive',
   gdriveMatrices:'Matrices in Google Drive', gdriveNewMatrix:'+ New matrix in Google Drive', newMatrixTitle:'New matrix',
   gdriveNewDone:'New matrix created in Google Drive. Give it a name at the top.', gdriveOpened:n=>'Opened: '+n,
+  gdriveDeleteMatrix:'Delete this matrix', gdriveDeleteT:'Goes to the Google Drive trash and can be restored there for 30 days',
+  gdriveDeleted:n=>'«'+n+'» deleted', gdriveGone:n=>'The matrix was deleted. Opened: '+n,
+  gdriveDeleteLast:'This is your only matrix in Google Drive. Create a new one first, or disconnect Google Drive.',
   gdriveSwitchBlocked:'The current matrix is not saved to Google Drive yet. Switching works again once the connection is back.',
   syncLost:'Google Drive disconnected: changes are not synced.',
   syncStale:time=>'Not synced with Google Drive since '+time+'. Changes are only on this device.',
@@ -1473,7 +1479,7 @@ en:{
     <li><b>Steps</b>: In the task <b>+</b> next to "Steps", or drop a task onto the middle of another. <b>▸</b> on the card unfolds them, <b>✓</b> ticks a step off and pays its coins. With steps only the steps pay, each with its own value. Steps have no due date or repeat of their own. You finish the task yourself.</li>
     <li class="help-save"></li>
     <li><b>Workspace</b>: Under "Labels" pick a label as workspace: you then see only its tasks, new ones get the label. Applies in this window until you close it.</li>
-    <li><b>Several matrices</b>: With Google Drive, "File → New" adds another matrix, e.g. work and private. Switch in the "File" menu (phone: ☰). Each matrix may be open in its own window.</li>
+    <li><b>Several matrices</b>: With Google Drive, "File → New" adds another matrix, e.g. work and private. Switch in the "File" menu (phone: ☰). There also "Delete this matrix" (goes to the Drive trash). Each matrix may be open in its own window.</li>
     <li><b>⚙ Settings</b>: size, axes, labels, gold coins, colours and font.</li>
     <li><b>Keys</b>: <kbd>N</kbd> new task, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>S</kbd> save, <kbd>Alt</kbd>+<kbd>A</kbd> axes.</li>
     <li><b>Privacy</b>: Your data stays on your device and, if connected, in your Google Drive (<a href="privacy.html#en" target="_blank" rel="noopener">details</a>). No warranty.</li>`
@@ -2549,7 +2555,7 @@ async function driveFetch(url,opts={}){
 /* several matrices in Drive: every matrix is its own file, its name follows the matrix title.
    Scope drive.file lists only the files this app made, so the list holds nothing else of the user's Drive. */
 const MATRIX_EXT_RE=/\.matrix\.json$/i;
-let driveFiles=[], driveFilesBusy=false;   // [{id,name,modifiedTime}] newest first, as last listed
+let driveFiles=[], driveFilesBusy=false, driveDeleting=false;   // [{id,name,modifiedTime}] newest first, as last listed
 function driveFileTitle(name){return String(name||'').replace(MATRIX_EXT_RE,'')||t('appTitle');}
 function driveFileNameFor(st){
   const base=String((st&&st.title)||'').replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80);
@@ -2572,7 +2578,14 @@ async function driveRename(id,name){
   return await r.json();
 }
 async function driveMeta(id){
-  const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime');
+  const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime,trashed');
+  const m=await r.json();
+  if(m&&m.trashed){const err=new Error('drive trashed');err.status=404;throw err;}   // deleted (in the Drive trash): gone for the app
+  return m;
+}
+async function driveTrash(id,trashed){
+  const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime,trashed',
+    {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:!!trashed})});
   return await r.json();
 }
 async function driveRead(id){
@@ -2657,20 +2670,66 @@ async function driveSettled(){
 async function openDriveMatrix(id){
   if(!gdriveMode||!gdrive||!id||id===gdrive.fileId) return;
   if(!await driveSettled()){toast(t('gdriveSwitchBlocked'));return;}
+  const name=await loadDriveMatrix(id);
+  if(name!=null) toast(t('gdriveOpened',driveFileTitle(name)));
+}
+/* show the Drive matrix id in this window; resolves to its file name, or null when it could not be loaded */
+async function loadDriveMatrix(id){
   let meta,text;
   try{ meta=await driveMeta(id); text=await driveRead(id); }
   catch(e){
-    if(e&&e.status===404){toast(t('gdriveMissing'));refreshDriveFiles();return;}
-    if(e&&e.status===401){clearGdriveToken();setDriveStatus('auth');return;}
-    toast(t('gdriveError')); return;
+    if(e&&e.status===404){toast(t('gdriveMissing'));refreshDriveFiles();return null;}
+    if(e&&e.status===401){clearGdriveToken();setDriveStatus('auth');return null;}
+    toast(t('gdriveError')); return null;
   }
   let next;
-  try{ next=parseFileText(text); }catch(err){ ask(t('invalidFile')+'\n\n'+err.message,{cancel:false}); return; }
+  try{ next=parseFileText(text); }catch(err){ ask(t('invalidFile')+'\n\n'+err.message,{cancel:false}); return null; }
+  clearTimeout(gdriveSaveTimer); gdriveSaveTimer=null; gdriveAgain=false;
   saveDriveConn({fileId:id,name:(meta&&meta.name)||'',version:(meta&&meta.version)||''});
   replaceWithState(next,{dirty:false});
   gdriveMode=true; saveDriveBase(text); gdriveLastOk=Date.now(); setDriveStatus('saved');
-  toast(t('gdriveOpened',driveFileTitle(meta&&meta.name)));
-  refreshDriveFiles();
+  refreshDriveUi(); refreshDriveFiles();
+  return (meta&&meta.name)||'';
+}
+/* delete the open matrix: it goes to the Drive trash (restorable there for 30 days), this window switches to the
+   matrix changed last; undo takes it out of the trash again. The only matrix cannot be deleted. */
+async function deleteDriveMatrix(){
+  if(!gdriveMode||!gdrive) return;
+  if(!await driveSettled()){toast(t('gdriveSwitchBlocked'));return;}
+  const goneId=gdrive.fileId, goneTitle=driveFileTitle(driveFileNameFor(state));
+  try{ driveFiles=await driveList(); }catch(e){ toast(t('gdriveError')); return; }
+  const others=driveFiles.filter(f=>f.id!==goneId);
+  if(!others.length){ask(t('gdriveDeleteLast'),{cancel:false});return;}
+  driveDeleting=true;   // no pull in between: it would find the file in the trash and switch a second time
+  let name=null;
+  try{
+    try{ await driveTrash(goneId,true); }
+    catch(e){ if(e&&e.status===401){clearGdriveToken();setDriveStatus('auth');} else toast(t('gdriveError')); return; }
+    driveFiles=others;
+    name=await loadDriveMatrix(others[0].id);
+  }finally{ driveDeleting=false; }
+  if(name==null) return;
+  playSound('delete');
+  toast(t('gdriveDeleted',goneTitle),{label:t('undoAction'),fn:()=>restoreDriveMatrix(goneId)});
+}
+async function restoreDriveMatrix(id){
+  if(!gdriveMode||!gdrive) return;
+  if(!await driveSettled()){toast(t('gdriveSwitchBlocked'));return;}
+  try{ await driveTrash(id,false); }catch(e){ toast(t('gdriveError')); return; }
+  const name=await loadDriveMatrix(id);
+  if(name!=null) toast(t('gdriveOpened',driveFileTitle(name)));
+}
+/* the open matrix was deleted (another device, or in Drive itself): continue with the matrix changed last */
+async function driveCurrentGone(){
+  const goneId=gdrive&&gdrive.fileId;
+  let others=[];
+  try{ others=(await driveList()).filter(f=>f.id!==goneId); }catch(e){}
+  if(others.length&&gdrive){
+    const name=await loadDriveMatrix(others[0].id);
+    if(name!=null){toast(t('gdriveGone',driveFileTitle(name)));return;}
+  }
+  forgetDrive();
+  toast(t('gdriveMissing')+' '+t('gdriveMissingHint'),{label:t('gdriveConnect'),fn:()=>connectDrive()});
 }
 async function newDriveMatrix(){
   if(!gdriveMode||!gdrive) return;
@@ -2721,6 +2780,7 @@ function renderDriveFiles(){
         b.append(tick,tx); if(cur) b.setAttribute('aria-current','true'); box.append(b);
       }
       const nb=document.createElement('button'); nb.type='button'; nb.dataset.action='driveNew'; nb.textContent=t('gdriveNewMatrix'); box.append(nb);
+      if(files.length>1){const db=document.createElement('button'); db.type='button'; db.dataset.action='driveDelete'; db.textContent=t('gdriveDeleteMatrix'); db.title=t('gdriveDeleteT'); box.append(db);}
     }
   }
   const ml=$('#mobileMenuList'); if(ml&&!ml.hidden) buildMobileMenu();
@@ -2783,8 +2843,7 @@ async function driveSave(){
   }catch(e){
     if(e&&e.status===401){clearGdriveToken();gdriveStatusState='auth';}
     else if(e&&e.status===404){
-      forgetDrive();
-      toast(t('gdriveMissing')+' '+t('gdriveMissingHint'),{label:t('gdriveConnect'),fn:()=>connectDrive()});
+      gdriveAgain=false; driveCurrentGone();
       return;
     }else{
       gdriveStatusState='offline'; scheduleDriveRetry();
@@ -2799,7 +2858,7 @@ async function driveSave(){
    Costs one small metadata request; the file is only downloaded when its version changed. */
 const GDRIVE_PULL_MS=15000;
 async function drivePull(){
-  if(!gdriveMode||!gdrive||gdriveSaving||gdriveSaveTimer||dirty||!hasDriveAuth()) return;
+  if(!gdriveMode||!gdrive||gdriveSaving||gdriveSaveTimer||dirty||driveDeleting||!hasDriveAuth()) return;
   if(document.visibilityState!=='visible'||gdriveStatusState!=='saved') return;
   const busy=userBusy();   // typing or dragging: only check the connection, take over at a later tick
   gdriveSaving=true;
@@ -2819,7 +2878,7 @@ async function drivePull(){
     }
   }catch(e){
     if(e&&e.status===401){clearGdriveToken();gdriveStatusState='auth';}
-    else if(e&&e.status===404){forgetDrive();toast(t('gdriveMissing'));}
+    else if(e&&e.status===404){gdriveAgain=false;driveCurrentGone();}
   }finally{
     gdriveSaving=false;
     refreshHeader();
@@ -2962,7 +3021,7 @@ async function continueDrive(){
   let meta;
   try{ meta=await driveMeta(gdrive.fileId); }
   catch(e){
-    if(e&&e.status===404){forgetDrive();toast(t('gdriveMissing'));return;}
+    if(e&&e.status===404){driveCurrentGone();return;}
     if(e&&e.status===401){setDriveStatus('auth');return;}
     toast(t('gdriveError')); return;
   }
@@ -5130,6 +5189,7 @@ function buildMobileMenu(){
     sep(); const dl=document.createElement('div');dl.className='menulabel';dl.textContent=t('gdriveMatrices');list.append(dl);
     files.forEach(f=>add(driveFileTitle(f.name),'driveOpen:'+f.id,f.id===gdrive.fileId));
     add(t('gdriveNewMatrix'),'driveNew');
+    if(files.length>1) add(t('gdriveDeleteMatrix'),'driveDelete').title=t('gdriveDeleteT');
   }
   const auto=add(t('autoSave'),'autosave',gdriveMode?true:!!(fileHandle&&autoWrite),gdriveMode||!autoSaveSupported());
   if(gdriveMode) auto.title=t('gdriveAlwaysOn');
@@ -5728,6 +5788,7 @@ async function downloadTool(){
 function performAction(a){
   if(typeof a==='string'&&a.startsWith('driveOpen:')){openDriveMatrix(a.slice(10));return;}
   if(a==='driveNew'){newDriveMatrix();return;}
+  if(a==='driveDelete'){deleteDriveMatrix();return;}
   if(typeof a==='string'&&a.startsWith('ws:')){const id=a.slice(3);setWorkspace(id&&id!==workspace?id:null);return;}
   if(typeof a==='string'&&a.startsWith('focus:')){labelToTop(a.slice(6));return;}
   if(a==='sortcoins:down'||a==='sortcoins:up'){sortByCoins(a==='sortcoins:up'?-1:1);return;}

@@ -50,7 +50,7 @@ Break a bigger task into smaller steps and tick them off one by one.
 - Your matrix is cached in your browser automatically. That cache is **not a backup**: it is lost if you clear your browser data or use another browser.
 - **Chrome and Edge:** choose a file once (e.g. in a cloud folder like OneDrive, Google Drive, Dropbox or Syncthing). With **Auto-save** on, every change is written to that file right away.
 - **Firefox and Safari:** click **Save** regularly. This downloads a `.matrix.json` file.
-- **Google Drive (optional, every browser):** **File → Connect Google Drive** saves your matrix in your own Google Drive and keeps it in sync across devices. Changes made on two devices, even offline, are merged task by task. **File → New** adds another matrix in Drive (e.g. work and private), switch between them in the **File** menu. The tool only gets access to the files it creates (`drive.file`).
+- **Google Drive (optional, every browser):** **File → Connect Google Drive** saves your matrix in your own Google Drive and keeps it in sync across devices. Changes made on two devices, even offline, are merged task by task. **File → New** adds another matrix in Drive (e.g. work and private), switch between them or delete one (to the Drive trash) in the **File** menu. The tool only gets access to the files it creates (`drive.file`).
 - To use the matrix on several devices, keep the file in a synced folder and open it there. Only one device should edit it at a time.
 
 ### Privacy, security and warranty
@@ -110,7 +110,7 @@ Eine grössere Aufgabe in kleine Schritte zerlegen und diese einzeln abhaken.
 - Deine Matrix wird automatisch im Browser zwischengespeichert. Dieser Zwischenspeicher ist **keine Sicherung**: Er geht verloren, wenn du die Browserdaten löschst oder einen anderen Browser nutzt.
 - **Chrome und Edge:** Wähle einmal eine Datei, zum Beispiel in einem Cloud-Ordner wie OneDrive, Google Drive, Dropbox oder Syncthing. Mit **Automatisch speichern** landet danach jede Änderung sofort in dieser Datei.
 - **Firefox und Safari:** Klicke regelmässig auf **Speichern**. Das lädt eine `.matrix.json`-Datei herunter.
-- **Google Drive (freiwillig, jeder Browser):** Mit **Datei → Mit Google Drive verbinden** liegt deine Matrix in deinem eigenen Google Drive und bleibt auf allen Geräten aktuell. Änderungen auf zwei Geräten, auch offline, werden Aufgabe für Aufgabe zusammengeführt. **Datei → Neu** legt eine weitere Matrix in Drive an (z. B. Arbeit und Privat), gewechselt wird im Menü **Datei**. Das Tool erhält nur Zugriff auf die Dateien, die es selbst anlegt (`drive.file`).
+- **Google Drive (freiwillig, jeder Browser):** Mit **Datei → Mit Google Drive verbinden** liegt deine Matrix in deinem eigenen Google Drive und bleibt auf allen Geräten aktuell. Änderungen auf zwei Geräten, auch offline, werden Aufgabe für Aufgabe zusammengeführt. **Datei → Neu** legt eine weitere Matrix in Drive an (z. B. Arbeit und Privat), gewechselt oder gelöscht (in den Drive-Papierkorb) wird im Menü **Datei**. Das Tool erhält nur Zugriff auf die Dateien, die es selbst anlegt (`drive.file`).
 - Für mehrere Geräte legst du die Datei in einen synchronisierten Ordner und öffnest sie dort. Es sollte immer nur ein Gerät gleichzeitig daran arbeiten.
 
 ### Datenschutz, Sicherheit und Gewähr

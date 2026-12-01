@@ -158,7 +158,7 @@ window.confirm=()=>{window.__drive.confirms++;return true;};
   if(this.id==='askDlg'){window.__drive.confirms++;setTimeout(()=>this.querySelector('#askOk').click(),0);}return sm.call(this);};}
 (()=>{const real=window.fetch.bind(window);
 const j=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:{'Content-Type':'application/json'}});
-const meta=f=>({id:f.id,name:f.name,version:f.version,modifiedTime:f.modifiedTime});
+const meta=f=>({id:f.id,name:f.name,version:f.version,modifiedTime:f.modifiedTime,trashed:!!f.trashed});
 window.fetch=async(url,opts={})=>{
   url=String(url);
   const D=window.__drive;
@@ -182,9 +182,9 @@ window.fetch=async(url,opts={})=>{
     f.content=String(opts.body); f.version=String(++D.ver); f.modifiedTime=new Date().toISOString(); return j(meta(f));
   }
   if(id){ if(!f) return j({},404);
-    if(method==='PATCH'){D.renames=(D.renames||0)+1;f.name=JSON.parse(opts.body).name;f.version=String(++D.ver);return j(meta(f));}
+    if(method==='PATCH'){const b=JSON.parse(opts.body);if('name' in b){D.renames=(D.renames||0)+1;f.name=b.name;}if('trashed' in b)f.trashed=!!b.trashed;f.version=String(++D.ver);return j(meta(f));}
     return /alt=media/.test(url)?new Response(f.content):j(meta(f)); }
-  return j({files:D.files.map(meta).sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))});
+  return j({files:D.files.filter(f=>!f.trashed).map(meta).sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))});
 };})();`;
 
 /* ---------- the tests ---------- */
@@ -1294,6 +1294,20 @@ async function main() {
     check(await p.ev(`gdrive.fileId==='${workId}' && state.title==='Arbeit'`), 'switch works once saved');
     await p.reload(); await sleep(800);
     check(await p.ev(`gdriveMode && gdrive.fileId==='${workId}' && state.title==='Arbeit'`), 'a restart continues with the matrix open last');
+    // delete: to the trash, switch to the other one, undo brings it back
+    await p.ev(`refreshDriveFiles()`); await sleep(200);
+    check(await p.ev(`!!document.querySelector('#fileDriveList [data-action="driveDelete"]')`), 'delete offered with two matrices');
+    await p.ev(`deleteDriveMatrix()`); await sleep(500);
+    check(await p.ev(`__drive.files.find(f=>f.id==='${workId}').trashed===true && gdrive.fileId==='${privId}' && state.title==='Privat'`), 'deleted to the trash, switched to Privat');
+    await p.ev(`document.querySelector('#toast button')?.click()`); await sleep(600);
+    check(await p.ev(`!__drive.files.find(f=>f.id==='${workId}').trashed && gdrive.fileId==='${workId}' && state.title==='Arbeit'`), 'undo restores and opens it');
+    // deleted elsewhere (another device or in Drive): this window moves on by itself
+    await p.ev(`__drive.files.find(f=>f.id==='${workId}').trashed=true; drivePull()`); await sleep(600);
+    check(await p.ev(`gdriveMode && gdrive.fileId==='${privId}'`), 'deleted elsewhere: continues with the other matrix');
+    // the only matrix cannot be deleted
+    await p.ev(`deleteDriveMatrix()`); await sleep(400);
+    check(await p.ev(`gdriveMode && gdrive.fileId==='${privId}' && !__drive.files.find(f=>f.id==='${privId}').trashed`), 'the only matrix stays');
+    check(await p.ev(`!document.querySelector('#fileDriveList [data-action="driveDelete"]')`), 'no delete entry with one matrix');
     noErrors(p);
   });
 
