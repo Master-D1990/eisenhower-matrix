@@ -2,7 +2,7 @@
 <html lang="de-CH">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Eisenhower Matrix+ | Eisenhower-Matrix online</title>
 <meta name="description" content="Kostenlose Eisenhower-Matrix mit einstellbarer Grösse, Fristen, Ablage, Archiv, Suche, Drag and Drop, CSV-Export und Druck als PDF. Läuft offline im Browser, ohne Konto, Daten bleiben lokal. Free Eisenhower matrix tool with adjustable size.">
 <meta name="google-site-verification" content="CMpy1IwkV7OehpOIVlcJwRe7iKpvw4_BXrHo-5FwKqg" />
@@ -368,7 +368,8 @@ body.dragging #dropBar{transform:translate(-50%,0);pointer-events:auto;visibilit
 .filter-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:5px;vertical-align:middle;flex:0 0 auto}
 .filter-label-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 #labelsMenuBtn.filter-active{font-weight:600}
-.workspace-chip{display:inline-flex;align-items:center;gap:6px;font-weight:600;max-width:200px}
+.workspace-chip{display:inline-flex;align-items:center;gap:6px;font-weight:600;max-width:200px;flex:0 1 auto;min-width:0}
+@media screen and (max-width:759px){.workspace-chip{max-width:34vw;gap:4px;padding-left:6px;padding-right:6px}}
 .workspace-chip[hidden]{display:none}
 .workspace-chip .ws-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-chip .ws-x{opacity:.6;font-size:11px}
