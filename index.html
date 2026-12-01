@@ -809,6 +809,16 @@ body.no-inbox #inbox,body.no-inbox #mobileInboxBtn,body.no-inbox .picker-inbox{d
   #inboxBody{overflow:visible!important;max-height:none!important}
   .ax-title,.ax-arrow .ln,.ax-arrow .hd,.ax-lev,.cell-head{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* toolbar: every button, field and switch has the same height (the pop-ups below keep their own sizes) */
+#bar{--ctl-h:32px}
+@media screen and (min-width:1100px){#bar{--ctl-h:28px}}
+#bar :is(.btn,.searchbox,.auto-switch,#fileStatus,#ptitle,.seg):not(:is(.save-pop,.menu-list) *){height:var(--ctl-h);box-sizing:border-box;padding-top:0;padding-bottom:0}
+#bar .btn:not(:is(.save-pop,.menu-list) *){display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#bar .searchbox input{padding-top:0;padding-bottom:0;height:100%}
+#bar .seg button{height:100%;padding-top:0;padding-bottom:0}
+/* long menus (labels, file, phone menu) scroll inside, like the settings */
+.menu-list{max-height:calc(100vh - 70px);max-height:calc(100dvh - 70px);overflow-y:auto;overscroll-behavior:contain}
+@media screen and (min-width:760px) and (max-width:1099px){.menu-list{max-height:calc(100vh - 115px);max-height:calc(100dvh - 115px)}}   /* toolbar in two rows */
 </style>
 </head>
 <body>
