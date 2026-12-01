@@ -368,6 +368,13 @@ body.dragging #dropBar{transform:translate(-50%,0);pointer-events:auto;visibilit
 .filter-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:5px;vertical-align:middle;flex:0 0 auto}
 .filter-label-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 #labelsMenuBtn.filter-active{font-weight:600}
+.workspace-chip{display:inline-flex;align-items:center;gap:6px;font-weight:600;max-width:200px}
+.workspace-chip[hidden]{display:none}
+.workspace-chip .ws-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-chip .ws-x{opacity:.6;font-size:11px}
+.ws-pick .ws-tick,.drive-matrix .ws-tick{display:inline-block;width:12px;text-align:center;margin-right:4px}
+.drive-list{display:contents}
+.drive-list[hidden]{display:none}
 #dLabelNewWrap{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #dLabelNewWrap .inline-edit{flex:1;min-width:120px;padding:5px 7px}
 
@@ -844,6 +851,7 @@ body.no-inbox #inbox,body.no-inbox #mobileInboxBtn,body.no-inbox .picker-inbox{d
       <hr id="fileDriveSep">
       <button data-action="driveConnect" id="fileDriveConnect" data-i18n="gdriveConnect"></button>
       <button data-action="driveDisconnect" id="fileDriveDisconnect" data-i18n="gdriveDisconnect"></button>
+      <span class="drive-list" id="fileDriveList" hidden></span>
     </span>
   </span>
   <button class="btn desktop-only" id="saveBtn" data-i18n="save" data-i18n-title="saveT"></button>
@@ -862,6 +870,7 @@ body.no-inbox #inbox,body.no-inbox #mobileInboxBtn,body.no-inbox .picker-inbox{d
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
     <input id="search" type="search" data-i18n-placeholder="searchPh" data-i18n-title="searchT" autocomplete="off">
   </label>
+  <button class="btn workspace-chip" id="workspaceChip" type="button" hidden><span class="filter-label-dot" aria-hidden="true"></span><span class="ws-name"></span><span class="ws-x" aria-hidden="true">✕</span></button>
   <span class="menu desktop-only" id="labelsMenu">
     <button class="btn" id="labelsMenuBtn" aria-haspopup="true"><span data-i18n="labels"></span><span class="filter-dot" id="labelsActive" hidden></span></button>
     <span class="menu-list right" id="labelsMenuList" role="menu" hidden></span>
@@ -1176,6 +1185,10 @@ de:{
   back:'← Übersicht', createdLabel:'Erstellt am', archiveSearchPh:'Archiv durchsuchen …', archiveClear:'Archiv leeren',
   restore:'Wiederherstellen', deleteForever:'Endgültig löschen', archiveEmpty:'Das Archiv ist leer.',
   origin:'Herkunft', inboxOption:'Ablage', noDesc:'(keine Beschreibung)',
+  workspace:'Arbeitsbereich', workspaceOff:'Arbeitsbereich beenden', workspaceEnded:'Arbeitsbereich beendet', workspaceOn:n=>'Arbeitsbereich: '+n,
+  workspaceT:'Nur Tasks mit diesem Label zeigen, neue Tasks erhalten es. Gilt in diesem Fenster, bis es geschlossen wird.',
+  workspaceFilterOff:'Im Arbeitsbereich nicht verfügbar',
+  fileElsewhere:'Diese Datei ist schon in einem anderen Fenster offen. Arbeite dort weiter oder schliesse jenes Fenster zuerst, sonst überschreiben sich die beiden.',
   labels:'Labels', newLabel:'+ Label', labelNamePh:'Label-Name', noLabels:'Noch keine Labels',
   labelVisible:'Label anzeigen oder ausblenden', labelColor:'Farbe ändern (Klick wechselt die Farbe)', labelRename:'Klicken zum Umbenennen', labelDelete:'Label löschen',
   focusLabelT:'Tasks mit diesem Label in jedem Feld einmal nach oben schieben', focusMenu:'Nach Label', sortMenu:'Sortieren', sortCoinsDown:'Nach Münzen, viele zuerst', sortCoinsUp:'Nach Münzen, wenige zuerst', sortCoinsT:'Jedes Feld einmal nach Münzen sortieren, Tasks mit ? ans Ende', sortedLabel:n=>'«'+n+'» nach oben geschoben', sortedCoins:'Nach Münzen sortiert', sortNoChange:'Reihenfolge stimmt schon', showAllLabels:'Alle zeigen', hideAllLabels:'Alle ausblenden', noLabelTasks:'Ohne Label', csvLabels:'Labels', labelRenamed:'Label umbenannt',
@@ -1215,6 +1228,9 @@ de:{
   localNewer:'Der lokale Stand ist neuer als die Datei. Lokalen Stand behalten? Abbrechen lädt die Datei.',
   gdrive:'Google Drive', gdriveConnect:'Mit Google Drive verbinden', gdriveDisconnect:'Google Drive trennen',
   gdriveContinue:'Mit Google Drive weiterarbeiten',
+  gdriveMatrices:'Matrizen in Google Drive', gdriveNewMatrix:'+ Neue Matrix in Google Drive', newMatrixTitle:'Neue Matrix',
+  gdriveNewDone:'Neue Matrix in Google Drive angelegt. Gib ihr oben einen Namen.', gdriveOpened:n=>'Geöffnet: '+n,
+  gdriveSwitchBlocked:'Die aktuelle Matrix ist noch nicht in Google Drive gespeichert. Wechseln geht wieder, sobald die Verbindung steht.',
   syncLost:'Google Drive getrennt: Änderungen werden nicht synchronisiert.',
   syncStale:time=>'Seit '+time+' nicht mit Google Drive synchronisiert. Änderungen sind nur auf diesem Gerät.',
   syncReconnect:'Neu verbinden', syncRetry:'Erneut versuchen', syncOff:'Trennen',
@@ -1302,6 +1318,8 @@ de:{
     <li><b>Wiederholen</b>: In der Aufgabe unter „Wiederholen“. Eine Wiederholung hat keine Frist, ausser du setzt eine: Dann bekommt jede Wiederholung ihre Frist im gleichen Abstand zum „Termin am“.</li>
     <li><b>Schritte</b>: In der Aufgabe <b>+</b> neben „Schritte“, oder eine Aufgabe mitten auf eine andere ziehen. <b>▸</b> auf der Karte klappt sie auf, <b>✓</b> hakt einen Schritt ab und bringt seine Münzen. Mit Schritten zahlen nur die Schritte, jeder mit seinem eigenen Wert. Schritte haben keine eigene Frist und Wiederholung. Die Aufgabe schliesst du selbst ab.</li>
     <li class="help-save"></li>
+    <li><b>Arbeitsbereich</b>: Unter „Labels“ ein Label als Arbeitsbereich wählen: Dann siehst du nur dessen Aufgaben, neue bekommen das Label. Gilt in diesem Fenster, bis du es schliesst.</li>
+    <li><b>Mehrere Matrizen</b>: Mit Google Drive legt „Datei → Neu“ eine weitere Matrix an, z. B. Arbeit und Privat. Wechseln im Menü „Datei“ (Handy: ☰). Jede Matrix darf in ihrem eigenen Fenster offen sein.</li>
     <li><b>⚙ Einstellungen</b>: Grösse, Achsen, Labels, Goldmünzen, Farben und Schrift.</li>
     <li><b>Tasten</b>: <kbd>N</kbd> neue Aufgabe, <kbd>Strg</kbd>+<kbd>Z</kbd> rückgängig, <kbd>Strg</kbd>+<kbd>S</kbd> speichern, <kbd>Alt</kbd>+<kbd>A</kbd> Achsen.</li>
     <li><b>Datenschutz</b>: Deine Daten bleiben auf deinem Gerät und, wenn verbunden, in deinem Google Drive (<a href="privacy.html" target="_blank" rel="noopener">Details</a>). Ohne Gewähr.</li>`
@@ -1321,6 +1339,10 @@ en:{
   back:'← Overview', createdLabel:'Created on', archiveSearchPh:'Search archive …', archiveClear:'Clear archive',
   restore:'Restore', deleteForever:'Delete permanently', archiveEmpty:'The archive is empty.',
   origin:'Origin', inboxOption:'Inbox', noDesc:'(no description)',
+  workspace:'Workspace', workspaceOff:'Leave workspace', workspaceEnded:'Workspace left', workspaceOn:n=>'Workspace: '+n,
+  workspaceT:'Show only tasks with this label, new tasks get it. Applies in this window until it is closed.',
+  workspaceFilterOff:'Not available in a workspace',
+  fileElsewhere:'This file is already open in another window. Continue there, or close that window first, otherwise the two overwrite each other.',
   labels:'Labels', newLabel:'+ Label', labelNamePh:'Label name', noLabels:'No labels yet',
   labelVisible:'Show or hide the label', labelColor:'Change colour (click cycles the colour)', labelRename:'Click to rename', labelDelete:'Delete label',
   focusLabelT:'Move tasks with this label to the top of every cell, once', focusMenu:'By label', sortMenu:'Sort', sortCoinsDown:'By coins, most first', sortCoinsUp:'By coins, fewest first', sortCoinsT:'Sort every cell by coins once, tasks with ? at the end', sortedLabel:n=>'«'+n+'» moved to the top', sortedCoins:'Sorted by coins', sortNoChange:'Already in that order', showAllLabels:'Show all', hideAllLabels:'Hide all', noLabelTasks:'No label', csvLabels:'Labels', labelRenamed:'Label renamed',
@@ -1360,6 +1382,9 @@ en:{
   localNewer:'The local version is newer than the file. Keep the local version? Cancel loads the file.',
   gdrive:'Google Drive', gdriveConnect:'Connect Google Drive', gdriveDisconnect:'Disconnect Google Drive',
   gdriveContinue:'Continue with Google Drive',
+  gdriveMatrices:'Matrices in Google Drive', gdriveNewMatrix:'+ New matrix in Google Drive', newMatrixTitle:'New matrix',
+  gdriveNewDone:'New matrix created in Google Drive. Give it a name at the top.', gdriveOpened:n=>'Opened: '+n,
+  gdriveSwitchBlocked:'The current matrix is not saved to Google Drive yet. Switching works again once the connection is back.',
   syncLost:'Google Drive disconnected: changes are not synced.',
   syncStale:time=>'Not synced with Google Drive since '+time+'. Changes are only on this device.',
   syncReconnect:'Reconnect', syncRetry:'Try again', syncOff:'Disconnect',
@@ -1447,6 +1472,8 @@ en:{
     <li><b>Repeat</b>: In the task under "Repeat". A repeat has no due date unless you set one: then every repeat gets its due date at the same distance from "Occurs on".</li>
     <li><b>Steps</b>: In the task <b>+</b> next to "Steps", or drop a task onto the middle of another. <b>▸</b> on the card unfolds them, <b>✓</b> ticks a step off and pays its coins. With steps only the steps pay, each with its own value. Steps have no due date or repeat of their own. You finish the task yourself.</li>
     <li class="help-save"></li>
+    <li><b>Workspace</b>: Under "Labels" pick a label as workspace: you then see only its tasks, new ones get the label. Applies in this window until you close it.</li>
+    <li><b>Several matrices</b>: With Google Drive, "File → New" adds another matrix, e.g. work and private. Switch in the "File" menu (phone: ☰). Each matrix may be open in its own window.</li>
     <li><b>⚙ Settings</b>: size, axes, labels, gold coins, colours and font.</li>
     <li><b>Keys</b>: <kbd>N</kbd> new task, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>S</kbd> save, <kbd>Alt</kbd>+<kbd>A</kbd> axes.</li>
     <li><b>Privacy</b>: Your data stays on your device and, if connected, in your Google Drive (<a href="privacy.html#en" target="_blank" rel="noopener">details</a>). No warranty.</li>`
@@ -1888,9 +1915,30 @@ function parseFileText(text){
   try{ raw=JSON.parse(text); }catch(e){ throw new Error(t('invalidJSON')); }
   return validateState(raw);
 }
-function saveLocal(){ try{ localStorage.setItem('em-state',JSON.stringify(state)); }catch(e){ /* storage may be unavailable */ } }
+/* What the app keeps in the browser (local copy, example flag, Drive connection and merge base, last file) is shared
+   by all its windows. Each window holds its own values in memory; when it saves after another window did, it first
+   writes its whole set again. A restart therefore always finds the matrix, Drive file and local file of one window,
+   never the matrix of one window with the file of another. */
+const WIN_ID=Math.random().toString(36).slice(2)+Date.now().toString(36);
+const WRITER_KEY='em-writer';
+let localAtMem=0, driveBaseMem=null;
+function claimStorage(){
+  try{
+    if(localStorage.getItem(WRITER_KEY)===WIN_ID) return;
+    localStorage.setItem(WRITER_KEY,WIN_ID);
+    localStorage.setItem('em-state',JSON.stringify(state));
+    if(exampleMode) localStorage.setItem('em-example','1'); else localStorage.removeItem('em-example');
+    localStorage.setItem('em-localat',String(localAtMem));
+    if(gdrive) localStorage.setItem(GDRIVE_KEY,JSON.stringify(gdrive)); else localStorage.removeItem(GDRIVE_KEY);
+    if(driveBaseMem==null) localStorage.removeItem(GDRIVE_BASE_KEY); else localStorage.setItem(GDRIVE_BASE_KEY,driveBaseMem);
+  }catch(e){ return; }
+  const h=fileHandle||pendingHandle;
+  if(h) idbSetHandle(h); else idbClearHandle();
+}
+function saveLocal(){ claimStorage(); try{ localStorage.setItem('em-state',JSON.stringify(state)); }catch(e){ /* storage may be unavailable */ } }
 function setExampleMode(on){
   exampleMode=!!on;
+  claimStorage();
   try{ if(exampleMode) localStorage.setItem('em-example','1'); else localStorage.removeItem('em-example'); }catch(e){}
 }
 function leaveExample(){ if(exampleMode) setExampleMode(false); }
@@ -1899,7 +1947,20 @@ function leaveExample(){ if(exampleMode) setExampleMode(false); }
 function labelById(id){return state.labels.find(l=>l.id===id);}
 function taskLabelObjects(task){return (task&&Array.isArray(task.labels)?task.labels:[]).map(labelById).filter(Boolean);}
 function labelNames(task){return taskLabelObjects(task).map(l=>l.name);}
-function labelVisible(task){const ls=taskLabelObjects(task); if(ls.length) return ls.some(l=>!filter.hidden.has(l.id)); return filter.none;}
+/* workspace: one label for this window only (sessionStorage: survives a reload, ends when the window is closed).
+   Only tasks with that label are shown, new tasks get it; the label filter does not apply meanwhile. */
+const WORKSPACE_KEY='em-workspace';
+let workspace=null;
+function loadWorkspace(){try{workspace=sessionStorage.getItem(WORKSPACE_KEY)||null;}catch(e){workspace=null;}}
+function workspaceLabel(){return workspace?labelById(workspace)||null:null;}
+function setWorkspace(id){
+  workspace=id&&labelById(id)?id:null;
+  try{if(workspace)sessionStorage.setItem(WORKSPACE_KEY,workspace);else sessionStorage.removeItem(WORKSPACE_KEY);}catch(e){}
+  closeMenus(); applyFilterChange(); renderLabelsMenu();
+  const w=workspaceLabel(); toast(w?t('workspaceOn',w.name):t('workspaceEnded'));
+}
+function labelVisible(task){const w=workspaceLabel(); if(w) return Array.isArray(task.labels)&&task.labels.includes(w.id);
+  const ls=taskLabelObjects(task); if(ls.length) return ls.some(l=>!filter.hidden.has(l.id)); return filter.none;}
 /* sleeping repeats stay hidden until their day, unless "show planned" is on */
 function isTaskVisible(task){return labelVisible(task)&&(ui.showPlanned||isAwake(task));}
 function plannedCount(r,c){return tasksIn(r,c).filter(x=>!isAwake(x)&&labelVisible(x)).length;}
@@ -2055,8 +2116,8 @@ function applyFilterChange(){saveFilter();renderBoard();renderInbox();renderMobi
 function setLabelVisible(id,visible){if(visible)filter.hidden.delete(id);else filter.hidden.add(id);applyFilterChange();}
 function showAllLabels(){filter.hidden.clear();filter.none=true;applyFilterChange();renderLabelsMenu();}
 function hideAllLabels(){filter.hidden=new Set(state.labels.map(l=>l.id));filter.none=false;applyFilterChange();renderLabelsMenu();}
-function setLocalAt(v){try{localStorage.setItem('em-localat',String(v));}catch(e){}}
-function getLocalAt(){try{return Number(localStorage.getItem('em-localat')||0)||0;}catch(e){return 0;}}
+function setLocalAt(v){localAtMem=Number(v)||0;claimStorage();try{localStorage.setItem('em-localat',String(localAtMem));}catch(e){}}
+function getLocalAt(){return localAtMem;}
 const autoSaveSupported=()=>typeof window!=='undefined'&&!!window.showSaveFilePicker;
 function setAutoSavePref(v){autoSavePref=!!v;try{localStorage.setItem('em-autosave',v?'1':'0');}catch(e){}}
 const IDB_NAME='em',IDB_STORE='handles',IDB_KEY='current';
@@ -2086,6 +2147,32 @@ async function idbClearHandle(){
     const db=await idbOpen();
     await new Promise((res,rej)=>{const tx=db.transaction(IDB_STORE,'readwrite');tx.objectStore(IDB_STORE).delete(IDB_KEY);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
   }catch(e){}
+}
+/* the same local file in two windows: each would overwrite the other's changes.
+   Before a window takes a file it asks the other windows whether one of them has it open. */
+const FILE_CHANNEL='em-files';
+const fileChannel=typeof BroadcastChannel==='function'?new BroadcastChannel(FILE_CHANNEL):null;
+if(fileChannel) fileChannel.onmessage=async e=>{
+  const d=e.data||{};
+  if(d.type!=='ask'||d.from===WIN_ID||!d.handle||!fileHandle||!fileHandle.isSameEntry) return;
+  try{ if(await fileHandle.isSameEntry(d.handle)) fileChannel.postMessage({type:'busy',id:d.id}); }catch(err){}
+};
+function fileOpenElsewhere(handle){
+  if(!fileChannel||!handle) return Promise.resolve(false);
+  const id=Math.random().toString(36).slice(2);
+  return new Promise(res=>{
+    const ch=new BroadcastChannel(FILE_CHANNEL);
+    let tm=null;
+    const done=v=>{clearTimeout(tm);ch.close();res(v);};
+    ch.onmessage=e=>{if(e.data&&e.data.type==='busy'&&e.data.id===id)done(true);};
+    tm=setTimeout(()=>done(false),400);
+    try{ ch.postMessage({type:'ask',id,from:WIN_ID,handle}); }catch(err){ done(false); }
+  });
+}
+async function refuseIfElsewhere(handle){
+  if(!await fileOpenElsewhere(handle)) return false;
+  ask(t('fileElsewhere'),{cancel:false});
+  return true;
 }
 function showContinueBar(name){const bar=$('#continueBar'),btn=$('#continueBtn');if(!bar||!btn)return;btn.textContent=t('continueWith',name);btn.title=btn.textContent;bar.hidden=false;}
 function hideContinueBar(){const bar=$('#continueBar');if(bar)bar.hidden=true;}
@@ -2417,18 +2504,22 @@ function loadDriveConn(){
 }
 function saveDriveConn(v){
   gdrive=v;
+  claimStorage();
   try{ if(v) localStorage.setItem(GDRIVE_KEY,JSON.stringify(v)); else localStorage.removeItem(GDRIVE_KEY); }catch(e){}
 }
-/* exact JSON text last read from or written to Drive: the merge base */
-function loadDriveBaseText(){
+/* exact JSON text last read from or written to Drive by this window: the merge base (kept per window, see claimStorage) */
+function readStoredDriveBase(){
   try{ return localStorage.getItem(GDRIVE_BASE_KEY); }catch(e){ return null; }
 }
+function loadDriveBaseText(){ return driveBaseMem; }
 function loadDriveBaseState(){
   const text=loadDriveBaseText();
   if(!text) return null;
   try{ return parseFileText(text); }catch(e){ return null; }
 }
 function saveDriveBase(text){
+  driveBaseMem=text==null?null:String(text);
+  claimStorage();
   try{ if(text==null) localStorage.removeItem(GDRIVE_BASE_KEY); else localStorage.setItem(GDRIVE_BASE_KEY,text); }catch(e){}
 }
 /* a Drive file this version cannot read is kept on this device before anything may replace it */
@@ -2455,11 +2546,30 @@ async function driveFetch(url,opts={}){
   if(!res.ok){const err=new Error('drive '+res.status);err.status=res.status;throw err;}
   return res;
 }
-async function driveFind(){
-  const q=encodeURIComponent("name='"+GDRIVE_FILE_NAME+"' and trashed=false");
-  const r=await driveFetch(DRIVE_API+'?q='+q+'&fields=files(id,name,version,modifiedTime)&orderBy=modifiedTime desc&spaces=drive');
+/* several matrices in Drive: every matrix is its own file, its name follows the matrix title.
+   Scope drive.file lists only the files this app made, so the list holds nothing else of the user's Drive. */
+const MATRIX_EXT_RE=/\.matrix\.json$/i;
+let driveFiles=[], driveFilesBusy=false;   // [{id,name,modifiedTime}] newest first, as last listed
+function driveFileTitle(name){return String(name||'').replace(MATRIX_EXT_RE,'')||t('appTitle');}
+function driveFileNameFor(st){
+  const base=String((st&&st.title)||'').replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80);
+  return (base||'Eisenhower Matrix')+'.matrix.json';
+}
+async function driveList(){
+  const q=encodeURIComponent("trashed=false and mimeType='application/json'");
+  const r=await driveFetch(DRIVE_API+'?q='+q+'&fields=files(id,name,version,modifiedTime)&orderBy=modifiedTime desc&spaces=drive&pageSize=200');
   const j=await r.json();
-  return (j&&Array.isArray(j.files)&&j.files[0])||null;
+  return (j&&Array.isArray(j.files)?j.files:[]).filter(f=>f&&f.id&&MATRIX_EXT_RE.test(f.name||''))
+    .sort((a,b)=>String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||'')));
+}
+/* a new device takes the matrix changed last; the others are one click away in the menu */
+async function driveFind(){
+  return (await driveList())[0]||null;
+}
+async function driveRename(id,name){
+  const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime',
+    {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  return await r.json();
 }
 async function driveMeta(id){
   const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime');
@@ -2469,9 +2579,9 @@ async function driveRead(id){
   const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?alt=media');
   return await r.text();
 }
-async function driveCreate(text){
+async function driveCreate(text,name){
   const boundary='em'+Math.random().toString(36).slice(2)+Date.now().toString(36);
-  const meta=JSON.stringify({name:GDRIVE_FILE_NAME,mimeType:'application/json'});
+  const meta=JSON.stringify({name:name||GDRIVE_FILE_NAME,mimeType:'application/json'});
   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+
     '\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+text+'\r\n--'+boundary+'--';
   const r=await driveFetch(DRIVE_UPLOAD+'?uploadType=multipart&fields=id,name,version,modifiedTime',
@@ -2500,6 +2610,7 @@ function refreshDriveUi(){
   if(sep) sep.hidden=!avail;
   if(c) c.hidden=!avail||gdriveMode;
   if(d) d.hidden=!avail||!gdriveMode;
+  renderDriveFiles();
 }
 function showDriveContinueBar(){
   const bar=$('#continueBar'),btn=$('#continueBtn'); if(!bar||!btn) return;
@@ -2534,6 +2645,85 @@ function disconnectDrive(){
   clearGdriveToken();
   leaveDriveMode();
   toast(t('gdriveDisconnected'));
+}
+/* wait until this matrix is in Drive; false when that is not possible now (offline, signed out) */
+async function driveSettled(){
+  if(gdriveSaveTimer!==null){clearTimeout(gdriveSaveTimer);gdriveSaveTimer=null;}
+  for(let i=0;i<200&&gdriveSaving;i++) await new Promise(r=>setTimeout(r,50));
+  if(dirty||gdriveStatusState!=='saved') await driveSave();
+  for(let i=0;i<200&&gdriveSaving;i++) await new Promise(r=>setTimeout(r,50));
+  return !dirty&&gdriveStatusState==='saved';
+}
+async function openDriveMatrix(id){
+  if(!gdriveMode||!gdrive||!id||id===gdrive.fileId) return;
+  if(!await driveSettled()){toast(t('gdriveSwitchBlocked'));return;}
+  let meta,text;
+  try{ meta=await driveMeta(id); text=await driveRead(id); }
+  catch(e){
+    if(e&&e.status===404){toast(t('gdriveMissing'));refreshDriveFiles();return;}
+    if(e&&e.status===401){clearGdriveToken();setDriveStatus('auth');return;}
+    toast(t('gdriveError')); return;
+  }
+  let next;
+  try{ next=parseFileText(text); }catch(err){ ask(t('invalidFile')+'\n\n'+err.message,{cancel:false}); return; }
+  saveDriveConn({fileId:id,name:(meta&&meta.name)||'',version:(meta&&meta.version)||''});
+  replaceWithState(next,{dirty:false});
+  gdriveMode=true; saveDriveBase(text); gdriveLastOk=Date.now(); setDriveStatus('saved');
+  toast(t('gdriveOpened',driveFileTitle(meta&&meta.name)));
+  refreshDriveFiles();
+}
+async function newDriveMatrix(){
+  if(!gdriveMode||!gdrive) return;
+  if(!await driveSettled()){toast(t('gdriveSwitchBlocked'));return;}
+  const next=blankState(); next.title=t('newMatrixTitle');
+  const stamp=isoNow(), text=JSON.stringify({...next,savedAt:stamp});
+  let created;
+  try{ created=await driveCreate(text,driveFileNameFor(next)); }
+  catch(e){ if(e&&e.status===401){clearGdriveToken();setDriveStatus('auth');} else toast(t('gdriveError')); return; }
+  next.savedAt=stamp;
+  saveDriveConn({fileId:created.id,name:created.name||driveFileNameFor(next),version:created.version||''});
+  replaceWithState(next,{dirty:false});
+  gdriveMode=true; saveDriveBase(text); gdriveLastOk=Date.now(); setDriveStatus('saved');
+  driveFiles=[{id:created.id,name:gdrive.name,modifiedTime:created.modifiedTime||isoNow()},...driveFiles.filter(f=>f.id!==created.id)];
+  renderDriveFiles();
+  toast(t('gdriveNewDone'));
+  const pt=$('#ptitle'); if(pt){pt.focus();pt.select();}
+  refreshDriveFiles();
+}
+/* the list as shown: the open matrix is always in it, under its current title */
+function driveFilesShown(){
+  if(!gdriveMode||!gdrive) return [];
+  const cur={id:gdrive.fileId,name:driveFileNameFor(state)};
+  const out=driveFiles.map(f=>f.id===cur.id?{...f,name:cur.name}:f);
+  if(!out.some(f=>f.id===cur.id)) out.unshift(cur);
+  return out;
+}
+async function refreshDriveFiles(){
+  if(!gdriveMode||!gdrive||!hasDriveAuth()||driveFilesBusy) return;
+  driveFilesBusy=true;
+  try{ driveFiles=await driveList(); }catch(e){}
+  finally{ driveFilesBusy=false; }
+  renderDriveFiles();
+}
+function renderDriveFiles(){
+  const box=$('#fileDriveList');
+  if(box){
+    box.replaceChildren();
+    const files=driveFilesShown();
+    box.hidden=!files.length;
+    if(files.length){
+      const ml=document.createElement('div'); ml.className='menulabel'; ml.textContent=t('gdriveMatrices'); box.append(ml);
+      for(const f of files){
+        const b=document.createElement('button'); b.type='button'; b.className='drive-matrix'; b.dataset.action='driveOpen:'+f.id;
+        const cur=f.id===gdrive.fileId;
+        const tick=document.createElement('span'); tick.className='ws-tick'; tick.textContent=cur?'✓':''; tick.setAttribute('aria-hidden','true');
+        const tx=document.createElement('span'); tx.textContent=driveFileTitle(f.name);
+        b.append(tick,tx); if(cur) b.setAttribute('aria-current','true'); box.append(b);
+      }
+      const nb=document.createElement('button'); nb.type='button'; nb.dataset.action='driveNew'; nb.textContent=t('gdriveNewMatrix'); box.append(nb);
+    }
+  }
+  const ml=$('#mobileMenuList'); if(ml&&!ml.hidden) buildMobileMenu();
 }
 function scheduleDriveRetry(){
   clearTimeout(gdriveRetryTimer);
@@ -2578,7 +2768,14 @@ async function driveSave(){
     const upd=await driveUpdate(gdrive.fileId,text);
     state.savedAt=stamp;
     saveDriveBase(text);
-    saveDriveConn({fileId:gdrive.fileId,name:(upd&&upd.name)||gdrive.name,version:(upd&&upd.version)||gdrive.version});
+    let name=(upd&&upd.name)||gdrive.name, version=(upd&&upd.version)||gdrive.version;
+    const want=driveFileNameFor(state);
+    if(name!==want){   // the title changed: the file name follows, so the list of matrices shows it
+      try{ const rn=await driveRename(gdrive.fileId,want); name=(rn&&rn.name)||want; version=(rn&&rn.version)||version; }
+      catch(e){ if(e&&(e.status===401||e.status===404)) throw e; }
+      const f=driveFiles.find(x=>x.id===gdrive.fileId); if(f) f.name=name;
+    }
+    saveDriveConn({fileId:gdrive.fileId,name,version});
     if(stateRev===rev){dirty=false;setLocalAt(Date.now());saveLocal();}
     else gdriveAgain=true;
     gdriveStatusState='saved'; gdriveLastOk=Date.now();
@@ -2741,7 +2938,7 @@ async function connectDrive(){
     }else{
       const stamp=isoNow();
       const out=JSON.stringify({...state,savedAt:stamp});
-      const created=await driveCreate(out);
+      const created=await driveCreate(out,driveFileNameFor(state));
       state.savedAt=stamp; dirty=false; lastSaveError=false;
       saveDriveBase(out);
       setLocalAt(Date.now()); saveLocal();
@@ -2893,6 +3090,7 @@ function deleteLabel(labelId){
     }
   },{detail:true});
   filter.hidden.delete(labelId);
+  if(workspace===labelId){workspace=null;try{sessionStorage.removeItem(WORKSPACE_KEY);}catch(e){}}
   saveFilter();
   if(colorState.open&&colorState.labelId===labelId) closeColorPop(false);
   applyFilterChange();
@@ -2923,20 +3121,36 @@ function startLabelRename(nameEl){
 function renderLabelsMenu(){
   const list=$('#labelsMenuList'); if(!list) return;
   list.replaceChildren();
+  const wsOn=!!workspaceLabel();
+  if(state.labels.length){
+    const wl=document.createElement('div'); wl.className='menulabel'; wl.textContent=t('workspace'); list.append(wl);
+    for(const l of state.labels){
+      const b=document.createElement('button'); b.type='button'; b.className='sort-label ws-pick'; b.dataset.workspace=l.id; b.title=t('workspaceT');
+      b.setAttribute('aria-pressed',String(workspace===l.id&&wsOn));
+      const tick=document.createElement('span'); tick.className='ws-tick'; tick.textContent=workspace===l.id&&wsOn?'✓':''; tick.setAttribute('aria-hidden','true');
+      const dot=document.createElement('span'); dot.className='filter-label-dot'; dot.style.background=l.color; dot.setAttribute('aria-hidden','true');
+      const tx=document.createElement('span'); tx.textContent=l.name; b.append(tick,dot,tx); list.append(b);
+    }
+    if(wsOn){const off=document.createElement('button'); off.type='button'; off.dataset.workspace=''; off.textContent=t('workspaceOff'); list.append(off);}
+    list.append(document.createElement('hr'));
+  }
   const ml=document.createElement('div'); ml.className='menulabel'; ml.textContent=t('labels'); list.append(ml);
   if(!state.labels.length){const e=document.createElement('div');e.className='label-empty';e.textContent=t('noLabels');list.append(e);}
-  for(const l of state.labels){
+  if(wsOn){const e=document.createElement('div');e.className='label-empty';e.textContent=t('workspaceFilterOff');list.append(e);}
+  else for(const l of state.labels){
     const row=document.createElement('label'); row.className='label-row'; row.style.cursor='pointer';
     const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!filter.hidden.has(l.id); cb.dataset.labelVisible=l.id; cb.title=t('labelVisible'); row.append(cb);
     const dot=document.createElement('span'); dot.className='filter-label-dot'; dot.style.background=l.color; dot.setAttribute('aria-hidden','true'); row.append(dot);
     const nm=document.createElement('span'); nm.className='label-name'; nm.style.cursor='default'; nm.textContent=l.name; row.append(nm);
     list.append(row);
   }
-  const noneRow=document.createElement('label'); noneRow.className='label-row'; noneRow.style.cursor='pointer';
-  const ncb=document.createElement('input'); ncb.type='checkbox'; ncb.checked=filter.none; ncb.dataset.labelNone='1'; noneRow.append(ncb);
-  const ntx=document.createElement('span'); ntx.className='label-name'; ntx.style.cursor='default'; ntx.textContent=t('noLabelTasks'); noneRow.append(ntx); list.append(noneRow);
-  const all=document.createElement('button'); all.type='button'; all.dataset.labelAction='showall'; all.textContent=t('showAllLabels'); list.append(all);
-  const none=document.createElement('button'); none.type='button'; none.dataset.labelAction='hideall'; none.textContent=t('hideAllLabels'); list.append(none);
+  if(!wsOn){
+    const noneRow=document.createElement('label'); noneRow.className='label-row'; noneRow.style.cursor='pointer';
+    const ncb=document.createElement('input'); ncb.type='checkbox'; ncb.checked=filter.none; ncb.dataset.labelNone='1'; noneRow.append(ncb);
+    const ntx=document.createElement('span'); ntx.className='label-name'; ntx.style.cursor='default'; ntx.textContent=t('noLabelTasks'); noneRow.append(ntx); list.append(noneRow);
+    const all=document.createElement('button'); all.type='button'; all.dataset.labelAction='showall'; all.textContent=t('showAllLabels'); list.append(all);
+    const none=document.createElement('button'); none.type='button'; none.dataset.labelAction='hideall'; none.textContent=t('hideAllLabels'); list.append(none);
+  }
   if(state.labels.length||coinsOn()){
     list.append(document.createElement('hr'));
     const sl=document.createElement('div'); sl.className='menulabel'; sl.textContent=t('sortMenu'); list.append(sl);
@@ -3606,7 +3820,12 @@ function refreshHeader(force=false){
   updateSizeButton();
   updateStatus();
   renderCoinsHeader();
-  document.title=(dirty?'• ':'')+((state.title&&state.title.trim())||t('appTitle'))+' | Eisenhower Matrix+';
+  const w=workspaceLabel(), wc=$('#workspaceChip');
+  if(wc){
+    wc.hidden=!w;
+    if(w){wc.querySelector('.filter-label-dot').style.background=w.color;wc.querySelector('.ws-name').textContent=w.name;wc.title=t('workspaceOn',w.name)+' · '+t('workspaceOff');wc.setAttribute('aria-label',wc.title);}
+  }
+  document.title=(dirty?'• ':'')+(w?w.name+' · ':'')+((state.title&&state.title.trim())||t('appTitle'))+' | Eisenhower Matrix+';
 }
 
 /* ---------- gold coins ---------- */
@@ -4906,6 +5125,12 @@ function buildMobileMenu(){
   const sep=()=>{const h=document.createElement('hr');list.append(h);};
   add(t('new'),'new'); add(t('open'),'open'); add(t('save'),'save'); add(t('saveAs'),'saveAs');
   if(driveAvailable()) add(gdriveMode?t('gdriveDisconnect'):t('gdriveConnect'),gdriveMode?'driveDisconnect':'driveConnect');
+  if(gdriveMode&&gdrive){
+    const files=driveFilesShown();
+    sep(); const dl=document.createElement('div');dl.className='menulabel';dl.textContent=t('gdriveMatrices');list.append(dl);
+    files.forEach(f=>add(driveFileTitle(f.name),'driveOpen:'+f.id,f.id===gdrive.fileId));
+    add(t('gdriveNewMatrix'),'driveNew');
+  }
   const auto=add(t('autoSave'),'autosave',gdriveMode?true:!!(fileHandle&&autoWrite),gdriveMode||!autoSaveSupported());
   if(gdriveMode) auto.title=t('gdriveAlwaysOn');
   else if(!autoSaveSupported()) auto.title=t('autoOnlyChrome');
@@ -4913,9 +5138,17 @@ function buildMobileMenu(){
   add(t('csv'),'csv'); add(t('print'),'print'); sep();
   const ll0=document.createElement('div');ll0.className='menulabel';ll0.textContent=t('labels');list.append(ll0);
   if(!state.labels.length){const e=document.createElement('div');e.className='label-empty';e.textContent=t('noLabels');list.append(e);}
-  state.labels.forEach(l=>add(l.name,'label:'+l.id,!filter.hidden.has(l.id)));
-  add(t('noLabelTasks'),'label:none',filter.none);
-  add(t('showAllLabels'),'label:showall'); add(t('hideAllLabels'),'label:hideall');
+  if(workspaceLabel()){const e=document.createElement('div');e.className='label-empty';e.textContent=t('workspaceFilterOff');list.append(e);}
+  else{
+    state.labels.forEach(l=>add(l.name,'label:'+l.id,!filter.hidden.has(l.id)));
+    add(t('noLabelTasks'),'label:none',filter.none);
+    add(t('showAllLabels'),'label:showall'); add(t('hideAllLabels'),'label:hideall');
+  }
+  if(state.labels.length){
+    sep(); const wl=document.createElement('div');wl.className='menulabel';wl.textContent=t('workspace');list.append(wl);
+    state.labels.forEach(l=>{const b=add(l.name,'ws:'+l.id,!!workspaceLabel()&&workspace===l.id);b.title=t('workspaceT');});
+    if(workspaceLabel()) add(t('workspaceOff'),'ws:');
+  }
   if(state.labels.length||coinsOn()){
     sep(); const fl=document.createElement('div');fl.className='menulabel';fl.textContent=t('sortMenu');list.append(fl);
     state.labels.forEach(l=>add(t('focusMenu')+': '+l.name,'focus:'+l.id));
@@ -4928,7 +5161,7 @@ function buildMobileMenu(){
 }
 function setupMenu(root,isMobile=false){
   const btn=root.querySelector('.btn');
-  btn.addEventListener('click',e=>{e.stopPropagation();const list=root.querySelector('.menu-list');const open=!list.hidden;closeMenus();if(!open){if(root.id==='fileMenu'||isMobile)loadGis().catch(()=>{});if(isMobile) buildMobileMenu();if(root.id==='labelsMenu')renderLabelsMenu();if(root.id==='sizeMenu')renderSizeMenu();refreshDriveUi();list.hidden=false;}});
+  btn.addEventListener('click',e=>{e.stopPropagation();const list=root.querySelector('.menu-list');const open=!list.hidden;closeMenus();if(!open){if(root.id==='fileMenu'||isMobile){loadGis().catch(()=>{});refreshDriveFiles();}if(isMobile) buildMobileMenu();if(root.id==='labelsMenu')renderLabelsMenu();if(root.id==='sizeMenu')renderSizeMenu();refreshDriveUi();list.hidden=false;}});
   root.querySelector('.menu-list').addEventListener('click',e=>{
     const b=e.target.closest('button[data-action],button[data-mobile-action]'); if(!b) return;
     const action=b.dataset.mobileAction||b.dataset.action; closeMenus(); performAction(action);
@@ -5173,7 +5406,7 @@ function addTask(title,cell){
   title=String(title||'').trim().slice(0,MAX_TITLE); if(!title) return;
   leaveExample();
   if(!cell) ensureInboxOpen();
-  const task={id:uid(),title,desc:'',due:null,cell:cell?[cell[0],cell[1]]:null,at:cell?cellCenter(cell[0],cell[1],state.rows,state.cols):null,created:isoNow(),labels:[],coins:0};
+  const task={id:uid(),title,desc:'',due:null,cell:cell?[cell[0],cell[1]]:null,at:cell?cellCenter(cell[0],cell[1],state.rows,state.cols):null,created:isoNow(),labels:workspaceLabel()?[workspace]:[],coins:0};
   if(coinsOn()) task.coinsAsk=true;   // with coins on, the value is asked when the task is done
   commit(()=>state.tasks.push(task));
   playSound('add');
@@ -5493,6 +5726,9 @@ async function downloadTool(){
   toast(t('toolDownloaded')+name);
 }
 function performAction(a){
+  if(typeof a==='string'&&a.startsWith('driveOpen:')){openDriveMatrix(a.slice(10));return;}
+  if(a==='driveNew'){newDriveMatrix();return;}
+  if(typeof a==='string'&&a.startsWith('ws:')){const id=a.slice(3);setWorkspace(id&&id!==workspace?id:null);return;}
   if(typeof a==='string'&&a.startsWith('focus:')){labelToTop(a.slice(6));return;}
   if(a==='sortcoins:down'||a==='sortcoins:up'){sortByCoins(a==='sortcoins:up'?-1:1);return;}
   if(typeof a==='string'&&a.startsWith('label:')){
@@ -5563,6 +5799,7 @@ function setLang(l){
   }
 }
 async function newMatrix(){
+  if(gdriveMode&&gdrive) return newDriveMatrix();   // with Drive: a new matrix next to the others, nothing is left behind
   if(!await confirmDiscard()) return;
   leaveDriveMode();
   pendingHandle=null; hideContinueBar(); idbClearHandle();
@@ -5628,6 +5865,7 @@ async function openFile(){
     let handle,text,fileAt=null;
     try{
       [handle]=await showOpenFilePicker({types:pickerTypes(),multiple:false});
+      if(await refuseIfElsewhere(handle)) return;
       const file=await handle.getFile();
       text=await file.text(); fileAt=file.lastModified||Date.now();
     }catch(err){
@@ -5666,6 +5904,7 @@ async function saveFile(opts={}){
     try{
       if(!fileHandle||asNew){
         const h=await showSaveFilePicker({suggestedName:fileName('.matrix.json'),types:pickerTypes()});
+        if(await refuseIfElsewhere(h)) return;
         if(asNew||!fileHandle) fileHandle=h;
       }
       await ensureWritePermission(fileHandle,true);
@@ -5696,12 +5935,15 @@ async function toggleAutoSave(){
     autoWrite=false; lastSaveError=false; setAutoSavePref(false); refreshHeader(); return;
   }
   if(!fileHandle){
+    let h;
     try{
-      fileHandle=await showSaveFilePicker({suggestedName:fileName('.matrix.json'),types:pickerTypes()});
+      h=await showSaveFilePicker({suggestedName:fileName('.matrix.json'),types:pickerTypes()});
     }catch(err){
       if(err&&err.name!=='AbortError') toast(t('saveFail'));
       return;
     }
+    if(await refuseIfElsewhere(h)) return;
+    fileHandle=h;
     await idbSetHandle(fileHandle); pendingHandle=null; hideContinueBar();
     setAutoSavePref(true); autoWrite=true; dirty=true;
     await writeCurrentFile(true);
@@ -5768,6 +6010,7 @@ async function writeCurrentFile(requestPermission=false){
 
 async function continueWithStored(){
   const h=pendingHandle; if(!h) return;
+  if(await refuseIfElsewhere(h)) return;
   try{
     let p=h.queryPermission?await h.queryPermission({mode:'readwrite'}):'granted';
     if(p!=='granted'&&h.requestPermission) p=await h.requestPermission({mode:'readwrite'});
@@ -6363,6 +6606,8 @@ $('#helpDlg').addEventListener('close',()=>{try{localStorage.setItem('em-seen','
 /* menus */
 $$('.menu').forEach(root=>setupMenu(root,root.id==='mobileMenu'));
 $('#labelsMenuList').addEventListener('click',e=>{
+  const ws=e.target.closest('[data-workspace]');
+  if(ws){e.preventDefault();e.stopPropagation();setWorkspace(ws.dataset.workspace===workspace?null:ws.dataset.workspace);return;}
   const fb=e.target.closest('[data-label-focus]');
   if(fb){e.preventDefault();e.stopPropagation();closeMenus();labelToTop(fb.dataset.labelFocus);return;}
   const sb=e.target.closest('[data-label-sort]');
@@ -6384,6 +6629,7 @@ $('#labelsMenuList').addEventListener('click',e=>{
     else if(act.dataset.labelAction==='manage'){closeMenus();openSettings('labels');}
   }
 });
+$('#workspaceChip').addEventListener('click',()=>setWorkspace(null));
 $('#labelsMenuList').addEventListener('change',e=>{
   const cb=e.target.closest('[data-label-visible]');
   if(cb){setLabelVisible(cb.dataset.labelVisible,cb.checked);return;}
@@ -6553,6 +6799,9 @@ window.addEventListener('online',()=>{if(gdriveMode&&(gdriveStatusState==='offli
 
 /* first start */
 function init(){
+  localAtMem=(()=>{try{return Number(localStorage.getItem('em-localat')||0)||0;}catch(e){return 0;}})();
+  driveBaseMem=readStoredDriveBase();
+  try{localStorage.setItem(WRITER_KEY,WIN_ID);}catch(e){}   // this window starts from the stored set: it is consistent
   let restored=false;
   try{
     const raw=localStorage.getItem('em-state');
@@ -6567,6 +6816,7 @@ function init(){
   setExampleMode(!restored||wasExample);
   dirty=false; fileHandle=null; autoWrite=false;
   if(!Array.isArray(state.labels)) state.labels=[];
+  loadWorkspace();
   ui.mobileCell=null; ui.detailId=null; ui.archiveOpen=false; ui.search=''; ui.archiveQuery='';
   ui.inboxOpen=initialInboxOpen();
   loadAxesHidden(); loadAxisBtns(); loadCellNames(); loadTaskFont(); loadTint(); loadDateFmt(); loadSound(); renderSettingsSound();

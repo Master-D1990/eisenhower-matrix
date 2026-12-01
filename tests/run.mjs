@@ -65,8 +65,9 @@ class Browser {
     return new Promise((r, j) => this.pending.set(id, { r, j }));
   }
   // every page gets its own browser context = its own empty localStorage / IndexedDB
-  async page({ width = 1440, height = 860, mobile = false, init = '' } = {}) {
-    const { browserContextId } = await this.send('Target.createBrowserContext');
+  // ctx: open a second window in the same context (shared localStorage / IndexedDB, own sessionStorage)
+  async page({ width = 1440, height = 860, mobile = false, init = '', ctx = null } = {}) {
+    const { browserContextId } = ctx ? { browserContextId: ctx } : await this.send('Target.createBrowserContext');
     const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const p = new Page(this, sessionId, browserContextId);
@@ -93,7 +94,7 @@ class Page {
     if (r.exceptionDetails) throw new Error('in page: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
   }
-  async close() { await this.b.send('Target.disposeBrowserContext', { browserContextId: this.ctx }); }
+  async close() { await this.b.send('Target.disposeBrowserContext', { browserContextId: this.ctx }).catch(() => {}); }
 }
 
 /* ---------- tiny test runner ---------- */
@@ -174,13 +175,16 @@ window.fetch=async(url,opts={})=>{
   const f=id&&D.files.find(x=>x.id===id);
   if(url.includes('/upload/')){
     if(method==='POST'){const b=String(opts.body),s=b.indexOf('\\r\\n\\r\\n',b.indexOf('\\r\\n\\r\\n')+4)+4,e=b.lastIndexOf('\\r\\n--');
-      const nf={id:'f'+(++D.ver),name:'Eisenhower Matrix.matrix.json',version:String(D.ver),modifiedTime:new Date().toISOString(),content:b.slice(s,e)};
+      let nm='Eisenhower Matrix.matrix.json'; try{nm=JSON.parse(b.slice(b.indexOf('{'),b.indexOf('}')+1)).name||nm;}catch(x){}
+      const nf={id:'f'+(++D.ver),name:nm,version:String(D.ver),modifiedTime:new Date().toISOString(),content:b.slice(s,e)};
       D.files.push(nf); return j(meta(nf));}
     if(!f) return j({},404);
     f.content=String(opts.body); f.version=String(++D.ver); f.modifiedTime=new Date().toISOString(); return j(meta(f));
   }
-  if(id){ if(!f) return j({},404); return /alt=media/.test(url)?new Response(f.content):j(meta(f)); }
-  return j({files:D.files.map(meta)});
+  if(id){ if(!f) return j({},404);
+    if(method==='PATCH'){D.renames=(D.renames||0)+1;f.name=JSON.parse(opts.body).name;f.version=String(++D.ver);return j(meta(f));}
+    return /alt=media/.test(url)?new Response(f.content):j(meta(f)); }
+  return j({files:D.files.map(meta).sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))});
 };})();`;
 
 /* ---------- the tests ---------- */
@@ -1176,6 +1180,120 @@ async function main() {
     check(await bar() === null && !(await p.ev(`gdriveMode`)), 'disconnect hides the bar for good');
     await p.reload(); await sleep(400);
     check(await bar() === null, 'no bar after reload once disconnected');
+    noErrors(p);
+  });
+
+  await test('two windows, Drive and a local file: the Drive matrix is never replaced by the other window', async () => {
+    const p = await open(browser, base, { init: DRIVE_MOCK });
+    await p.ev(`connectDrive()`); await sleep(400);
+    await p.ev(`addTask('work task',[0,0])`); await sleep(1500);
+    // the other window opens a private file: it writes its own matrix and leaves Drive (as leaveDriveMode does)
+    await p.ev(`(()=>{const s=JSON.parse(localStorage.getItem('em-state'));s.tasks=[{...s.tasks[0],id:'priv',title:'private task'}];
+      localStorage.setItem('em-writer','other');localStorage.setItem('em-state',JSON.stringify(s));
+      localStorage.removeItem('em-gdrive');localStorage.removeItem('em-gdrive-base');})()`);
+    await p.ev(`addTask('work 2',[0,0])`); await sleep(1500);
+    const st = await p.ev(`JSON.stringify({writer:localStorage.getItem('em-writer')===WIN_ID,conn:!!localStorage.getItem('em-gdrive'),base:!!localStorage.getItem('em-gdrive-base'),
+      local:JSON.parse(localStorage.getItem('em-state')).tasks.map(t=>t.title)})`);
+    const o = JSON.parse(st);
+    check(o.writer && o.conn && o.base && o.local.includes('work 2') && !o.local.includes('private task'), 'this window wrote its whole set again: ' + st);
+    await p.reload(); await sleep(800);
+    const drive = await p.ev(`JSON.parse(__drive.files[0].content).tasks.map(t=>t.title)`);
+    check(await p.ev(`gdriveMode`) && drive.includes('work task') && drive.includes('work 2') && !drive.includes('private task'), 'Drive after the restart: ' + drive.join(', '));
+    noErrors(p);
+  });
+
+  await test('two windows on the same Drive matrix: a task from the other window survives', async () => {
+    const p = await open(browser, base, { init: DRIVE_MOCK });
+    await p.ev(`connectDrive()`); await sleep(400);
+    await p.ev(`addTask('here',[0,0])`); await sleep(1500);
+    // the other window uploads a new task and stores its merge base
+    await p.ev(`(()=>{const f=__drive.files[0],s=JSON.parse(f.content);s.tasks.push({...s.tasks[0],id:'otherwin',title:'other window',mod:new Date().toISOString()});
+      f.content=JSON.stringify(s);f.version=String(++__drive.ver);localStorage.setItem('em-gdrive-base',f.content);localStorage.setItem('em-writer','other');})()`);
+    await p.ev(`addTask('here 2',[1,1])`); await sleep(1500);
+    const t = await p.ev(`JSON.parse(__drive.files[0].content).tasks.map(t=>t.title)`);
+    check(t.includes('other window') && t.includes('here') && t.includes('here 2'), 'all tasks in Drive: ' + t.join(', '));
+    noErrors(p);
+  });
+
+  await test('the same local file in two windows is refused, the last file follows its window', async () => {
+    const a = await open(browser, base);
+    const b = await browser.page({ ctx: a.ctx });
+    await b.goto(base + '?nohelp');
+    const H = name => `(await (await navigator.storage.getDirectory()).getFileHandle('${name}',{create:true}))`;
+    await a.ev(`(async()=>{fileHandle=${H('a.matrix.json')};})()`);
+    check(await b.ev(`(async()=>fileOpenElsewhere(${H('a.matrix.json')}))()`) === true, 'other window reports the file as open');
+    check(await b.ev(`(async()=>fileOpenElsewhere(${H('b.matrix.json')}))()`) === false, 'another file is free');
+    check(await a.ev(`(async()=>fileOpenElsewhere(${H('a.matrix.json')}))()`) === false, 'own window does not block itself');
+    // b saves after a: then a saves again, and the stored last file is a's file
+    await b.ev(`addTask('in b',[0,0])`); await sleep(100);
+    await a.ev(`addTask('in a',[0,0])`); await sleep(300);
+    check(await a.ev(`(async()=>{const h=await idbGetHandle();return !!h&&await h.isSameEntry(fileHandle);})()`), 'last file is the one of the window that saved last');
+    check(await a.ev(`JSON.parse(localStorage.getItem('em-state')).tasks.some(t=>t.title==='in a')`), 'local copy of that window');
+    noErrors(a); noErrors(b);
+  });
+
+  await test('workspace: only its tasks, new tasks get its label, ends when the window closes', async () => {
+    const p = await open(browser, base);
+    await p.ev(`replaceWithState(blankState())`); await sleep(200);
+    const ids = JSON.parse(await p.ev(`(()=>{const w=addLabel('Arbeit'),q=addLabel('Privat');
+      addTask('w1',[0,0]);toggleTaskLabel(state.tasks.at(-1).id,w);
+      addTask('p1',[0,0]);toggleTaskLabel(state.tasks.at(-1).id,q);
+      addTask('both',[1,1]);toggleTaskLabel(state.tasks.at(-1).id,w);toggleTaskLabel(state.tasks.at(-1).id,q);
+      addTask('none',[1,1]);return JSON.stringify({w,q});})()`));
+    const shown = () => p.ev(`[...document.querySelectorAll('#board .task-card .task-title')].map(e=>e.textContent).sort().join()`);
+    check(await shown() === 'both,none,p1,w1', 'all shown before: ' + await shown());
+    await p.ev(`setWorkspace('${ids.w}')`); await sleep(100);
+    check(await shown() === 'both,w1', 'workspace shows only its tasks: ' + await shown());
+    await p.ev(`addTask('new',[2,2])`); await sleep(100);
+    check(await p.ev(`state.tasks.at(-1).labels.join()==='${ids.w}'`), 'new task gets the workspace label');
+    check(await shown() === 'both,new,w1', 'new task visible');
+    check(await p.ev(`!document.querySelector('#workspaceChip').hidden && document.title.includes('Arbeit · ')`), 'chip and window title show the workspace');
+    check(await p.ev(`(buildMobileMenu(),[...document.querySelectorAll('#mobileMenuList [data-mobile-action^="ws:"]')].length)`) === 3, 'phone menu offers the workspaces');
+    await p.reload(); await sleep(300);
+    check(await shown() === 'both,new,w1', 'workspace survives a reload');
+    const second = await browser.page({ ctx: p.ctx });
+    await second.goto(base + '?nohelp');
+    check(await second.ev(`workspaceLabel()===null && document.querySelector('#workspaceChip').hidden`), 'a new window starts without workspace');
+    await p.ev(`document.querySelector('#workspaceChip').click()`); await sleep(100);
+    check(await shown() === 'both,new,none,p1,w1', 'chip ends the workspace: ' + await shown());
+    check(await p.ev(`sessionStorage.getItem('em-workspace')===null`), 'nothing kept');
+    await p.ev(`setWorkspace('${ids.q}')`); await p.ev(`deleteLabel('${ids.q}')`); await sleep(100);
+    check(await p.ev(`workspaceLabel()===null && document.querySelector('#workspaceChip').hidden`), 'deleting the label ends its workspace');
+    noErrors(p); noErrors(second);
+  });
+
+  await test('several matrices in Google Drive: new, name follows the title, switch, each keeps its tasks', async () => {
+    const p = await open(browser, base, { init: DRIVE_MOCK });
+    await p.ev(`connectDrive()`); await sleep(400);
+    await p.ev(`state.title='Privat';commit(()=>{});addTask('private task',[0,0])`); await sleep(1500);
+    check(await p.ev(`__drive.files[0].name`) === 'Privat.matrix.json', 'file name follows the title: ' + await p.ev(`__drive.files[0].name`));
+    const privId = await p.ev(`gdrive.fileId`);
+    await p.ev(`newMatrix()`); await sleep(500);
+    check(await p.ev(`__drive.files.length`) === 2 && await p.ev(`gdriveMode && gdrive.fileId!=='${privId}' && state.tasks.length===0`), 'New makes a second, empty matrix in Drive');
+    await p.ev(`state.title='Arbeit';commit(()=>{});addTask('work task',[0,0])`); await sleep(1500);
+    const workId = await p.ev(`gdrive.fileId`);
+    check(await p.ev(`__drive.files.find(f=>f.id==='${workId}').name`) === 'Arbeit.matrix.json', 'second file named after its title');
+    await p.ev(`refreshDriveFiles()`); await sleep(200);
+    const menu = await p.ev(`[...document.querySelectorAll('#fileDriveList [data-action^="driveOpen:"]')].map(b=>b.textContent.replace('✓','')).sort().join()`);
+    check(menu === 'Arbeit,Privat', 'file menu lists both: ' + menu);
+    await p.ev(`(buildMobileMenu(),0)`);
+    check(await p.ev(`document.querySelectorAll('#mobileMenuList [data-mobile-action^="driveOpen:"]').length`) === 2, 'phone menu lists both');
+    await p.ev(`openDriveMatrix('${privId}')`); await sleep(400);
+    check(await p.ev(`gdrive.fileId==='${privId}' && state.title==='Privat' && state.tasks.some(t=>t.title==='private task') && !state.tasks.some(t=>t.title==='work task')`), 'switched to Privat: ' + await p.ev(`JSON.stringify({id:gdrive.fileId,priv:'${privId}',title:state.title,tasks:state.tasks.map(t=>t.title),st:gdriveStatusState,dirty,toast:document.querySelector('#toast')?.textContent})`));
+    await p.ev(`addTask('private 2',[1,1])`); await sleep(1500);
+    const files = JSON.parse(await p.ev(`JSON.stringify(__drive.files.map(f=>({n:f.name,t:JSON.parse(f.content).tasks.map(x=>x.title).sort().join()})))`));
+    const by = Object.fromEntries(files.map(f => [f.n, f.t]));
+    const pv = (by['Privat.matrix.json'] || '').split(',');
+    check(pv.includes('private 2') && pv.includes('private task') && !pv.includes('work task') && by['Arbeit.matrix.json'] === 'work task', 'each file keeps its own tasks: ' + JSON.stringify(by));
+    // offline with an unsaved change: switching is refused, nothing is lost
+    await p.ev(`__drive.offline=true; addTask('unsaved',[0,0])`); await sleep(1200);
+    await p.ev(`openDriveMatrix('${workId}')`); await sleep(300);
+    check(await p.ev(`gdrive.fileId==='${privId}' && state.tasks.some(t=>t.title==='unsaved')`), 'no switch while the change is not in Drive');
+    await p.ev(`__drive.offline=false; window.dispatchEvent(new Event('online'))`); await sleep(800);
+    await p.ev(`openDriveMatrix('${workId}')`); await sleep(400);
+    check(await p.ev(`gdrive.fileId==='${workId}' && state.title==='Arbeit'`), 'switch works once saved');
+    await p.reload(); await sleep(800);
+    check(await p.ev(`gdriveMode && gdrive.fileId==='${workId}' && state.title==='Arbeit'`), 'a restart continues with the matrix open last');
     noErrors(p);
   });
 
