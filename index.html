@@ -4196,6 +4196,10 @@ function axisFlipBtn(axis){
 function renderBoard(){
   const board=$('#board'); if(!board) return;
   inlineAddInput=null;
+  /* rebuilding the cells would put every list back to the top: keep where each cell was scrolled,
+     otherwise the open details lose their card and close after one keystroke */
+  const cellScroll=new Map();
+  board.querySelectorAll('.cell-scroll').forEach(sc=>{const l=sc.querySelector('.cell-list');if(l&&sc.scrollTop) cellScroll.set(l.dataset.cellkey,sc.scrollTop);});
   board.replaceChildren(); board.className='matrix-grid';
   board.classList.toggle('fx',!!state.flipX);
   board.classList.toggle('fy',!!state.flipY);
@@ -4256,6 +4260,7 @@ function renderBoard(){
     sw.textContent='⇄'; sw.title=t('swapAxesT'); sw.setAttribute('aria-label',t('swapAxesT'));
     board.append(sw);
   }
+  if(cellScroll.size) board.querySelectorAll('.cell-scroll').forEach(sc=>{const l=sc.querySelector('.cell-list');const v=l&&cellScroll.get(l.dataset.cellkey);if(v) sc.scrollTop=v;});
   updateFades();
   highlightDetailCard();
   scheduleDetailPosition();
@@ -4286,13 +4291,14 @@ function cellElement(r,c,cellRow=1,cellCol=1){
 function renderInbox(){
   const body=$('#inboxBody'), box=$('#inbox'); if(!body||!box) return;
   inlineAddInput=null;
+  const keepTop=body.scrollTop;
   body.replaceChildren();
   const list=document.createElement('div'); list.className='cell-list'; list.dataset.cellkey='inbox';
   const tasks=visibleTasksIn(null,null);
   if(!tasks.length){const empty=document.createElement('div');empty.className='empty-cell';empty.textContent=t('inboxEmpty');list.append(empty);}
   else tasks.forEach(task=>list.append(taskCard(task)));
   const pn=plannedCount(null,null); if(pn) list.append(plannedChip(pn));
-  body.append(list);
+  body.append(list); if(keepTop) body.scrollTop=keepTop;
   $('#inboxCount').textContent=String(tasks.length);
   box.classList.toggle('has-more',false);
   document.body.classList.toggle('inbox-closed',!ui.inboxOpen);

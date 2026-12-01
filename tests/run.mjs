@@ -1179,6 +1179,20 @@ async function main() {
     noErrors(p);
   });
 
+  await test('typing in a task far down a full cell keeps its details open', async () => {
+    const p = await open(browser, base);
+    await p.ev(`(()=>{for(let i=0;i<30;i++) addTask('fill '+i,[0,0]);})()`); await sleep(200);
+    const id = await p.ev(`state.tasks.filter(t=>t.cell&&t.cell[0]===0&&t.cell[1]===0).at(-1).id`);
+    await p.ev(`(()=>{const c=document.querySelector('.task-card[data-task="${id}"]');c.closest('.cell-scroll').scrollTop=1e6;})()`); await sleep(100);
+    await p.ev(`openDetail('${id}')`); await sleep(150);
+    check(await p.ev(`!document.querySelector('#detailDrawer').hidden`), 'details open');
+    for (const f of ['#dDesc', '#dTitle']) {
+      await p.ev(`(()=>{const e=document.querySelector('${f}');e.focus();e.value+='x';e.dispatchEvent(new Event('input',{bubbles:true}));})()`); await sleep(150);
+      check(await p.ev(`!document.querySelector('#detailDrawer').hidden`), 'details still open after typing in ' + f);
+    }
+    noErrors(p);
+  });
+
   await browser.send('Browser.close').catch(() => {});
   await Promise.race([new Promise(r => chrome.proc.once('exit', r)), sleep(3000)]);
   chrome.proc.kill(); srv.close();
