@@ -1202,7 +1202,7 @@ de:{
   fileElsewhere:'Diese Datei ist schon in einem anderen Fenster offen. Arbeite dort weiter oder schliesse jenes Fenster zuerst, sonst überschreiben sich die beiden.',
   labels:'Labels', newLabel:'+ Label', labelNamePh:'Label-Name', noLabels:'Noch keine Labels',
   labelVisible:'Label anzeigen oder ausblenden', labelColor:'Farbe ändern (Klick wechselt die Farbe)', labelRename:'Klicken zum Umbenennen', labelDelete:'Label löschen',
-  focusLabelT:'Tasks mit diesem Label in jedem Feld einmal nach oben schieben', focusMenu:'Nach Label', sortMenu:'Sortieren', sortCoinsDown:'Nach Münzen, viele zuerst', sortCoinsUp:'Nach Münzen, wenige zuerst', sortCoinsT:'Jedes Feld einmal nach Münzen sortieren, Tasks mit ? ans Ende', sortedLabel:n=>'«'+n+'» nach oben geschoben', sortedCoins:'Nach Münzen sortiert', sortNoChange:'Reihenfolge stimmt schon', showAllLabels:'Alle zeigen', hideAllLabels:'Alle ausblenden', noLabelTasks:'Ohne Label', csvLabels:'Labels', labelRenamed:'Label umbenannt',
+  focusLabelT:'Tasks mit diesem Label in jedem Feld einmal nach oben schieben', focusMenu:'Nach Label', sortMenu:'Sortieren', sortCoinsDown:'Nach Münzen, viele zuerst', sortCoinsUp:'Nach Münzen, wenige zuerst', sortCoinsT:'Jedes Feld einmal nach Münzen sortieren, Tasks mit ? ans Ende', sortedLabel:n=>'«'+n+'» nach oben geschoben', sortedCoins:'Nach Münzen sortiert', sortDue:'Nach Frist, früheste zuerst', sortDueT:'Jedes Feld einmal nach Frist sortieren, Tasks ohne Frist ans Ende', sortedDue:'Nach Frist sortiert', sortNoChange:'Reihenfolge stimmt schon', showAllLabels:'Alle zeigen', hideAllLabels:'Alle ausblenden', noLabelTasks:'Ohne Label', csvLabels:'Labels', labelRenamed:'Label umbenannt',
   settings:'Einstellungen', settingsT:'Einstellungen öffnen',
   setMatrix:'Matrix', setAxes:'Achsen', setDisplay:'Darstellung', setCustom:'Eigene:',
   setShowAxes:'Achsen anzeigen', setUseInbox:'Ablage verwenden', setUseInboxHint:'Zuerst die Tasks in der Ablage einordnen oder erledigen.', setManageLabels:'Labels verwalten …', setNewLabel:'+ Neues Label',
@@ -1359,7 +1359,7 @@ en:{
   fileElsewhere:'This file is already open in another window. Continue there, or close that window first, otherwise the two overwrite each other.',
   labels:'Labels', newLabel:'+ Label', labelNamePh:'Label name', noLabels:'No labels yet',
   labelVisible:'Show or hide the label', labelColor:'Change colour (click cycles the colour)', labelRename:'Click to rename', labelDelete:'Delete label',
-  focusLabelT:'Move tasks with this label to the top of every cell, once', focusMenu:'By label', sortMenu:'Sort', sortCoinsDown:'By coins, most first', sortCoinsUp:'By coins, fewest first', sortCoinsT:'Sort every cell by coins once, tasks with ? at the end', sortedLabel:n=>'«'+n+'» moved to the top', sortedCoins:'Sorted by coins', sortNoChange:'Already in that order', showAllLabels:'Show all', hideAllLabels:'Hide all', noLabelTasks:'No label', csvLabels:'Labels', labelRenamed:'Label renamed',
+  focusLabelT:'Move tasks with this label to the top of every cell, once', focusMenu:'By label', sortMenu:'Sort', sortCoinsDown:'By coins, most first', sortCoinsUp:'By coins, fewest first', sortCoinsT:'Sort every cell by coins once, tasks with ? at the end', sortedLabel:n=>'«'+n+'» moved to the top', sortedCoins:'Sorted by coins', sortDue:'By due date, earliest first', sortDueT:'Sort every cell by due date once, tasks without a due date at the end', sortedDue:'Sorted by due date', sortNoChange:'Already in that order', showAllLabels:'Show all', hideAllLabels:'Hide all', noLabelTasks:'No label', csvLabels:'Labels', labelRenamed:'Label renamed',
   settings:'Settings', settingsT:'Open settings',
   setMatrix:'Matrix', setAxes:'Axes', setDisplay:'Appearance', setCustom:'Custom:',
   setShowAxes:'Show axes', setUseInbox:'Use the inbox', setUseInboxHint:'First sort or finish the tasks in the inbox.', setManageLabels:'Manage labels …', setNewLabel:'+ New label',
@@ -2128,6 +2128,8 @@ function labelToTop(id){
   sortTasksOnce((a,b)=>top(a)-top(b),t('sortedLabel',l.name));
 }
 /* dir 1: most coins first, -1: fewest first; a task marked ? has no value yet and goes last either way */
+/* overdue first, then the nearest due date; tasks without one at the end (ISO dates compare as text) */
+function sortByDue(){const k=x=>x.due||'~';sortTasksOnce((a,b)=>k(a)<k(b)?-1:k(a)>k(b)?1:0,t('sortedDue'));}
 function sortByCoins(dir=1){const ask=x=>x.coinsAsk?1:0;sortTasksOnce((a,b)=>ask(a)-ask(b)||dir*(taskCoinValue(b)-taskCoinValue(a)),t('sortedCoins'));}
 function applyFilterChange(){saveFilter();renderBoard();renderInbox();renderMobile();if(ui.archiveOpen)renderArchive();refreshHeader();}
 function setLabelVisible(id,visible){if(visible)filter.hidden.delete(id);else filter.hidden.add(id);applyFilterChange();}
@@ -3287,9 +3289,10 @@ function renderLabelsMenu(){
     const all=document.createElement('button'); all.type='button'; all.dataset.labelAction='showall'; all.textContent=t('showAllLabels'); list.append(all);
     const none=document.createElement('button'); none.type='button'; none.dataset.labelAction='hideall'; none.textContent=t('hideAllLabels'); list.append(none);
   }
-  if(state.labels.length||coinsOn()){
+  {
     list.append(document.createElement('hr'));
     const sl=document.createElement('div'); sl.className='menulabel'; sl.textContent=t('sortMenu'); list.append(sl);
+    const db=document.createElement('button'); db.type='button'; db.dataset.labelSort='due'; db.textContent=t('sortDue'); db.title=t('sortDueT'); list.append(db);
     if(state.labels.length){
       const sub=document.createElement('div'); sub.className='size-custom-label'; sub.textContent=t('focusMenu'); list.append(sub);
       for(const l of state.labels){
@@ -5286,8 +5289,9 @@ function buildMobileMenu(){
     state.labels.forEach(l=>{const b=add(l.name,'ws:'+l.id,!!workspaceLabel()&&workspace===l.id);b.title=t('workspaceT');});
     if(workspaceLabel()) add(t('workspaceOff'),'ws:');
   }
-  if(state.labels.length||coinsOn()){
+  {
     sep(); const fl=document.createElement('div');fl.className='menulabel';fl.textContent=t('sortMenu');list.append(fl);
+    add(t('sortDue'),'sortdue').title=t('sortDueT');
     state.labels.forEach(l=>add(t('focusMenu')+': '+l.name,'focus:'+l.id));
     if(coinsOn()){add(t('sortCoinsDown')+' 🪙','sortcoins:down');add(t('sortCoinsUp')+' 🪙','sortcoins:up');}
   }
@@ -5868,6 +5872,7 @@ function performAction(a){
   if(a==='driveDelete'){deleteDriveMatrix();return;}
   if(typeof a==='string'&&a.startsWith('ws:')){const id=a.slice(3);setWorkspace(id&&id!==workspace?id:null);return;}
   if(typeof a==='string'&&a.startsWith('focus:')){labelToTop(a.slice(6));return;}
+  if(a==='sortdue'){sortByDue();return;}
   if(a==='sortcoins:down'||a==='sortcoins:up'){sortByCoins(a==='sortcoins:up'?-1:1);return;}
   if(typeof a==='string'&&a.startsWith('label:')){
     const id=a.slice(6);
@@ -6749,7 +6754,7 @@ $('#labelsMenuList').addEventListener('click',e=>{
   const fb=e.target.closest('[data-label-focus]');
   if(fb){e.preventDefault();e.stopPropagation();closeMenus();labelToTop(fb.dataset.labelFocus);return;}
   const sb=e.target.closest('[data-label-sort]');
-  if(sb){e.stopPropagation();closeMenus();sortByCoins(sb.dataset.labelSort==='up'?-1:1);return;}
+  if(sb){e.stopPropagation();closeMenus();if(sb.dataset.labelSort==='due')sortByDue();else sortByCoins(sb.dataset.labelSort==='up'?-1:1);return;}
   const color=e.target.closest('[data-label-color]');
   if(color){
     e.stopPropagation();

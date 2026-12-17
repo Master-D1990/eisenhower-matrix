@@ -891,7 +891,7 @@ async function main() {
       labelToTop(id); const both=shown();
       const again=labelToTop(id)===undefined&&shown()===both;
       setCoinsEnabled(false); document.querySelector('#labelsMenuBtn').click();
-      const noCoinItem=!document.querySelector('#labelsMenuList [data-label-sort]'); closeMenus(); setCoinsEnabled(true);
+      const noCoinItem=!document.querySelector('#labelsMenuList [data-label-sort]:not([data-label-sort="due"])'); closeMenus(); setCoinsEnabled(true);
       return {label,menuClosed,dragged,back,coins,up,both,again,noCoinItem,othersKept:others()===o0};
     })()`);
     check(so.label === 'bdac/bdac' && so.menuClosed, 'by label: its tasks on top, stored: ' + JSON.stringify(so));
@@ -899,6 +899,31 @@ async function main() {
     check(so.coins === 'cabd' && so.up === 'bacd' && so.both === 'bdca' && so.again, 'by coins up and down, "?" last; label after coins keeps the coin order: ' + JSON.stringify(so));
     check(so.noCoinItem && so.othersKept, 'coins off: no coin sort offered; other cells untouched: ' + JSON.stringify(so));
     noErrors(p);
+  });
+
+  await test('sort by due date: overdue first, no date at the end, other cells untouched, one undo', async () => {
+    for (const phone of [false, true]) {
+      const p = await open(browser, base, phone ? { width: 390, height: 844, mobile: true } : {});
+      const r = await p.ev(`(()=>{
+        const cell=[0,0], day=n=>{const d=new Date();d.setDate(d.getDate()+n);return localDateStr(d);};
+        const mk=(title,due)=>({...state.tasks[0],id:'s'+title,title,cell,due,labels:[],repeat:null,series:undefined,sleep:undefined,steps:undefined});
+        state.tasks=state.tasks.filter(x=>!(x.cell&&x.cell[0]===0&&x.cell[1]===0)).concat([mk('a',null),mk('b',day(5)),mk('c',day(-2)),mk('d',null),mk('e',day(1))]);
+        renderBoard();
+        const order=()=>state.tasks.filter(x=>x.cell&&x.cell[0]===0&&x.cell[1]===0).map(x=>x.title).join('');
+        const others=()=>state.tasks.filter(x=>!(x.cell&&x.cell[0]===0&&x.cell[1]===0)).map(x=>x.id).join(), o0=others();
+        ${phone ? `buildMobileMenu(); const item=document.querySelector('#mobileMenuList [data-mobile-action="sortdue"]');`
+                : `document.querySelector('#labelsMenuBtn').click(); const item=document.querySelector('#labelsMenuList [data-label-sort="due"]');`}
+        if(!item) return {missing:true};
+        item.click();
+        const sorted=order(), kept=others()===o0;
+        undo(); const back=order();
+        return {sorted,kept,back};
+      })()`);
+      check(!r.missing, (phone ? 'phone' : 'desktop') + ': due-date sort offered in the menu');
+      check(r.sorted === 'cebad' && r.kept && r.back === 'abcde', (phone ? 'phone' : 'desktop') + ': ' + JSON.stringify(r));
+      noErrors(p);
+      await p.close();
+    }
   });
 
   await test('nothing saved yet: the status offers Google Drive first', async () => {
