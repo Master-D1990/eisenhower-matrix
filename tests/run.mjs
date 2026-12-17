@@ -1018,6 +1018,54 @@ async function main() {
     check(r.n === r.nb + 2 - 1 - 1, `task count ${r.n}`);
   });
 
+  await test('merge: one task changed on two devices, merged field by field', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(()=>{
+      const C=o=>JSON.parse(JSON.stringify(o)), b=C(state), id=b.tasks[0].id, T=(s,i=id)=>s.tasks.find(x=>x.id===i);
+      const lab=b.labels.map(x=>x.id);
+      const other=c=>{const o=b.tasks.find(x=>x.cell&&(x.cell[0]!==c[0]||x.cell[1]!==c[1]));return o?o.cell:[1,1];};
+      const out={};
+      // moved here, text edited there (phone later): both kept, no conflict
+      { const L=C(b),R=C(b), to=other(T(b).cell);
+        Object.assign(T(L),{cell:to.slice(),at:[0.9,0.9],mod:'2026-01-02T10:00:00.000Z'});
+        Object.assign(T(R),{title:'phone text',desc:'phone desc',mod:'2026-01-02T10:05:00.000Z'});
+        const m=mergeStates(b,L,R), x=T(m.state);
+        out.move=x.cell.join()===to.join()&&x.at.join()==='0.9,0.9'&&x.title==='phone text'&&x.desc==='phone desc'&&m.conflicts===0; }
+      // same field on both: the newer wins, one conflict
+      { const L=C(b),R=C(b);
+        Object.assign(T(L),{title:'laptop',due:'2026-03-01',mod:'2026-01-02T10:10:00.000Z'});
+        Object.assign(T(R),{title:'phone',mod:'2026-01-02T10:05:00.000Z'});
+        const m=mergeStates(b,L,R), x=T(m.state);
+        out.same=x.title==='laptop'&&x.due==='2026-03-01'&&m.conflicts===1; }
+      // a label added here, another removed there
+      { const B=C(b); T(B).labels=[lab[0]]; const L=C(B),R=C(B);
+        T(L).labels=[lab[0],lab[1]]; T(L).mod='2026-01-02T10:00:00.000Z';
+        T(R).labels=[]; T(R).title='x'; T(R).mod='2026-01-02T10:05:00.000Z';
+        const m=mergeStates(B,L,R), x=T(m.state);
+        out.labels=x.labels.join()===lab[1]&&x.title==='x'&&m.conflicts===0; }
+      // done there, moved and edited here later: stays done, edit and position go into the archive entry
+      { const L=C(b),R=C(b), d=T(R), to=other(d.cell);
+        R.tasks=R.tasks.filter(x=>x.id!==id);
+        R.archive.unshift({id,title:d.title,desc:d.desc,due:d.due,created:d.created,doneAt:'2026-01-02T09:00:00.000Z',fromCell:d.cell,at:d.at,labels:d.labels,coins:3,mod:'2026-01-02T09:00:00.000Z'});
+        Object.assign(T(L),{title:'edited later',cell:to.slice(),at:[0.8,0.8],mod:'2026-01-02T10:00:00.000Z'});
+        const m=mergeStates(b,L,R), a=m.state.archive.find(x=>x.id===id);
+        out.done=!T(m.state)&&!!a&&a.title==='edited later'&&a.fromCell.join()===to.join()&&a.coins===3&&m.conflicts===0; }
+      // done here, edited there: the same from the other side
+      { const L=C(b),R=C(b), d=T(L);
+        L.tasks=L.tasks.filter(x=>x.id!==id);
+        L.archive.unshift({id,title:d.title,desc:d.desc,due:d.due,created:d.created,doneAt:'2026-01-02T09:00:00.000Z',fromCell:d.cell,at:d.at,labels:d.labels,coins:0,mod:'2026-01-02T09:00:00.000Z'});
+        Object.assign(T(R),{desc:'from phone',mod:'2026-01-02T10:00:00.000Z'});
+        const m=mergeStates(b,L,R), a=m.state.archive.find(x=>x.id===id);
+        out.done2=!T(m.state)&&!!a&&a.desc==='from phone'; }
+      return out;
+    })()`);
+    check(r.move, 'moved here, edited there: both kept, no conflict');
+    check(r.same, 'same field on both: newer wins, one conflict');
+    check(r.labels, 'label added here and removed there: both applied');
+    check(r.done && r.done2, 'done on one device, edited on the other: stays done with the edit ' + JSON.stringify(r));
+    noErrors(p);
+  });
+
   await test('merge: labels, coins, base missing, identical inputs', async () => {
     const p = await open(browser, base);
     const r = await p.ev(`(()=>{

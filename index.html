@@ -2233,6 +2233,79 @@ function mergeSteps(bs,ls,rs){
   const out=ids.map(pick).filter(Boolean).map(s=>({...s}));
   return out.length?out:undefined;
 }
+/* labels of one task changed on two devices: added on either side are kept, removed on either side are gone */
+function mergeLabelSet(bl,ll,rl){
+  const arr=a=>Array.isArray(a)?a:[];
+  const B=new Set(arr(bl)),L=new Set(arr(ll)),R=new Set(arr(rl));
+  const keep=x=>B.has(x)?(L.has(x)&&R.has(x)):(L.has(x)||R.has(x));
+  return [...new Set([...arr(rl),...arr(ll)])].filter(keep);
+}
+/* fields that only make sense together are merged as one */
+const ENTRY_GROUPS={tasks:[['cell','at'],['coins','coinsAsk'],['repeat','series','day']],archive:[['fromCell','at']]};
+/* one task changed on two devices since the last sync: merged field by field.
+   A field changed on one side only is taken from that side; changed on both, the newer change wins (one conflict per task).
+   The list it ends up in (open or done) follows the device that moved it; that side's entry is the frame,
+   and text, labels, steps and position changed on the other device are carried into it. */
+function mergeEntry(be,le,re){
+  if(!be){const pick=newerEntry(le,re);return {pick,conflict:!entryEqual(le,re)};}
+  const lNewer=entryModTime(le)>entryModTime(re);
+  let conflict=false;
+  const g=(e,keys)=>e?JSON.stringify(keys.map(k=>e[k]===undefined?null:e[k])):null;
+  const set=(out,keys,src)=>keys.forEach(k=>{if(src[k]===undefined) delete out[k]; else out[k]=cloneState(src[k]);});
+  const b=be.entry,l=le.entry,r=re.entry;
+
+  if(le.place===re.place){
+    const place=le.place, out={...r};
+    const grouped=new Set(['id','mod','labels','steps']);
+    for(const keys of ENTRY_GROUPS[place]||[]) keys.forEach(k=>grouped.add(k));
+    const withSteps=place==='tasks'&&(l.steps||r.steps);
+    const groups=[...(ENTRY_GROUPS[place]||[])];
+    for(const k of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])) if(!grouped.has(k)) groups.push([k]);
+    for(const keys of groups){
+      const bv=g(b,keys),lv=g(l,keys),rv=g(r,keys);
+      if(lv===bv||lv===rv) continue;           // out already holds remote
+      if(rv===bv){set(out,keys,l);continue;}
+      // both changed: with steps the value follows the steps, so it is no conflict of its own
+      if(!(withSteps&&keys[0]==='coins')) conflict=true;
+      if(lNewer) set(out,keys,l);
+    }
+    const labels=mergeLabelSet(b.labels,l.labels,r.labels);
+    out.labels=labels;
+    if(b.steps||l.steps||r.steps){
+      const steps=mergeSteps(b.steps,l.steps,r.steps);
+      if(steps) out.steps=steps; else delete out.steps;
+      if(place==='tasks') syncStepValue(out);
+    }
+    out.mod=(lNewer?l:r).mod; if(out.mod===undefined) delete out.mod;
+    return {pick:{place,entry:out},conflict};
+  }
+
+  /* moved between open and done: the device that moved it decides the list */
+  const moverIsLocal=le.place!==be.place;
+  const W=moverIsLocal?le:re, O=moverIsLocal?re:le;
+  const w=W.entry,o=O.entry,out={...w};
+  const wNewer=moverIsLocal?lNewer:!lNewer;
+  const carry=(keys,toKeys=keys)=>{
+    const bv=g(b,keys),ov=g(o,keys);
+    if(ov===bv) return;                                         // the other device did not touch it
+    const wv=g(w,toKeys);
+    if(wv===g(b,keys)||wv===ov){keys.forEach((k,i)=>{if(o[k]===undefined) delete out[toKeys[i]]; else out[toKeys[i]]=cloneState(o[k]);});return;}
+    conflict=true;
+    if(!wNewer) keys.forEach((k,i)=>{if(o[k]===undefined) delete out[toKeys[i]]; else out[toKeys[i]]=cloneState(o[k]);});
+  };
+  for(const k of ['title','desc','due']) carry([k]);
+  // moved on the open side while it was ticked off on the other: it comes back to where it was moved
+  if(W.place==='archive'&&O.place==='tasks') carry(['cell','at'],['fromCell','at']);
+  out.labels=mergeLabelSet(b.labels,o.labels,w.labels);
+  if(b.steps||o.steps||w.steps){
+    const steps=moverIsLocal?mergeSteps(b.steps,w.steps,o.steps):mergeSteps(b.steps,o.steps,w.steps);
+    if(steps) out.steps=steps; else delete out.steps;
+    if(W.place==='tasks') syncStepValue(out);
+  }
+  const mods=[l.mod,r.mod].filter(Boolean).sort();
+  if(mods.length) out.mod=mods[mods.length-1];
+  return {pick:{place:W.place,entry:out},conflict};
+}
 function mergeStates(base,local,remote){
   let b=base?cloneState(base):null;
   let l=cloneState(local);
@@ -2293,15 +2366,8 @@ function mergeStates(base,local,remote){
     }else if(!re){
       pick=le;
     }else{
-      pick=newerEntry(le,re);
-      // steps ticked on two devices: merge them one by one, so no tick and no step is lost
-      if(be&&le.place===re.place&&(le.entry.steps||re.entry.steps)){
-        const steps=mergeSteps(be.entry.steps,le.entry.steps,re.entry.steps);
-        const rest=v=>{const c={...v.entry};delete c.steps;delete c.mod;delete c.coins;delete c.coinsAsk;return c;};
-        if(!entryEqual(rest(le),rest(re))) conflicts++;
-        const entry={...pick.entry}; entry.steps=steps; syncStepValue(entry);
-        pick={place:pick.place,entry};
-      }else if(!entryEqual(le,re)) conflicts++;
+      const m=mergeEntry(be,le,re);
+      pick=m.pick; if(m.conflict) conflicts++;
     }
     if(pick) chosen.set(id,pick); else chosen.delete(id);
   }
