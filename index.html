@@ -661,9 +661,10 @@ kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-bottom-
 .pad-cell{--mix:var(--muted);min-width:44px;min-height:44px;border:1px solid color-mix(in oklab,var(--mix) 45%,var(--line));border-radius:8px;background:color-mix(in oklab,var(--mix) var(--tint-tile),var(--panel));color:var(--text);font-size:14px;font-weight:750;cursor:pointer;position:relative;display:flex;align-items:center;justify-content:center;padding:0}
 .pad-cell.sel{border:2px solid var(--mix);box-shadow:0 0 0 2px color-mix(in oklab,var(--mix) 40%,transparent)}
 .pad-cell.drop-hover{outline:3px solid var(--accent);outline-offset:-3px}
-.pad-cell .pad-dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--orange)}
-.pad-cell .pad-dot.overdue{background:var(--r)}
-#mobileInboxBtn{grid-row:1;grid-column:4;margin-left:6px;min-width:54px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:650;cursor:pointer;padding:2px 5px;line-height:1.15}
+.pad-dot{position:absolute;top:3px;right:3px;width:15px;height:15px;display:flex;align-items:center;justify-content:center;pointer-events:none;color:var(--orange)}
+.pad-dot svg{width:15px;height:15px;display:block}
+.pad-dot.overdue{border-radius:50%;background:var(--r);color:#fff;font-size:11px;font-weight:800;line-height:1}
+#mobileInboxBtn{position:relative;grid-row:1;grid-column:4;margin-left:6px;min-width:54px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:650;cursor:pointer;padding:2px 5px;line-height:1.15}
 body.no-inbox #inbox,body.no-inbox #mobileInboxBtn,body.no-inbox .picker-inbox{display:none!important}
 .set-hint{margin:2px 0 0 0;font-size:12px;color:var(--muted)}
 #mobileInboxBtn.sel{border:2px solid var(--accent);box-shadow:0 0 0 2px var(--ring)}
@@ -4675,6 +4676,14 @@ function matchesSearch(task){
 function mobileTasks(r,c){
   return (r==null?tasksIn(null,null):tasksIn(r,c)).filter(isTaskVisible).filter(matchesSearch);
 }
+/* due mark on a phone map square: red ! = overdue, orange clock = due soon (drawn, so it looks the same on every device) */
+function dueMark(lvl){
+  const d=document.createElement('span'), txt=lvl===2?t('overdue'):t('dueSoon');
+  d.className='pad-dot '+(lvl===2?'overdue':'soon'); d.title=txt; d.setAttribute('aria-hidden','true');
+  if(lvl===2) d.textContent='!';
+  else d.innerHTML='<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return d;
+}
 function dueLevel(tasks){
   let level=0;
   for(const task of tasks){const d=dueInfo(task.due);if(!d)continue;if(d.days<0)return 2;else if(d.days<=2&&level<1)level=1;}
@@ -4738,7 +4747,7 @@ function renderMobilePad(){
     b.title=cellLabel(r,c)+' · '+taskCountText(n);
     if(ui.mobileCell&&ui.mobileCell.r===r&&ui.mobileCell.c===c) b.classList.add('sel');
     const lvl=dueLevel(tasks);
-    if(lvl){const d=document.createElement('span');d.className='pad-dot'+(lvl===2?' overdue':'');d.title=lvl===2?t('overdue'):t('dueSoon');b.append(d);}
+    if(lvl){b.append(dueMark(lvl));b.setAttribute('aria-label',b.getAttribute('aria-label')+', '+(lvl===2?t('overdue'):t('dueSoon')));}
     pad.append(b);
   }
   const inbox=document.createElement('button'); inbox.type='button'; inbox.id='mobileInboxBtn'; inbox.dataset.padCell='inbox'; inbox.className=ui.mobileCell?'':'sel';
@@ -4749,7 +4758,7 @@ function renderMobilePad(){
   const lvl=dueLevel(it);
   inbox.setAttribute('aria-label',t('inbox')+', '+taskCountText(it.length));
   const old=document.getElementById('mobileInboxBtn'); if(old) old.replaceWith(inbox);
-  if(lvl){const d=document.createElement('span');d.className='pad-dot'+(lvl===2?' overdue':'');d.title=lvl===2?t('overdue'):t('dueSoon');inbox.append(d);}
+  if(lvl){inbox.append(dueMark(lvl));inbox.setAttribute('aria-label',inbox.getAttribute('aria-label')+', '+(lvl===2?t('overdue'):t('dueSoon')));}
   $('#mobileAxisY').textContent=state.axisY;
   $('#mobileAxisX').textContent=state.axisX;
 }

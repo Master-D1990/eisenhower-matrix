@@ -901,6 +901,28 @@ async function main() {
     noErrors(p);
   });
 
+  await test('phone map: red ! for overdue, orange clock for due soon, also on the Inbox button', async () => {
+    const p = await open(browser, base, { width: 390, height: 844, mobile: true });
+    const r = await p.ev(`(()=>{
+      const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return localDateStr(d);};
+      const mk=(id,cell,due)=>({...state.tasks[0],id,title:id,cell,due,labels:[],repeat:null,series:undefined,sleep:undefined,steps:undefined});
+      state.tasks=[mk('o',[0,0],day(-1)),mk('o2',[0,0],day(1)),mk('s',[0,1],day(1)),mk('n',[0,2],null),mk('i',null,day(-3))];
+      renderMobile();
+      const mark=k=>{const b=document.querySelector('[data-pad-cell="'+k+'"]'),m=b&&b.querySelector('.pad-dot');
+        if(!m) return {none:true,label:b&&b.getAttribute('aria-label')};
+        const r=m.getBoundingClientRect(),br=b.getBoundingClientRect(),cs=getComputedStyle(m);
+        return {cls:m.className,text:m.textContent,svg:!!m.querySelector('svg'),w:r.width,inside:r.right<=br.right&&r.top>=br.top,bg:cs.backgroundColor,color:cs.color,label:b.getAttribute('aria-label')};};
+      const ib=document.querySelector('#mobileInboxBtn'),im=ib.querySelector('.pad-dot');
+      const ir=im&&im.getBoundingClientRect(),ibr=ib.getBoundingClientRect();
+      return {over:mark('0,0'),soon:mark('0,1'),none:mark('0,2'),inbox:im?{cls:im.className,inside:ir.right<=ibr.right&&ir.top>=ibr.top,w:ir.width}:null,inboxLabel:ib.getAttribute('aria-label')};
+    })()`);
+    check(r.over.cls.includes('overdue') && r.over.text === '!' && r.over.w === 15 && r.over.inside && r.over.label.includes(await p.ev(`t('overdue')`)), 'overdue: red ! inside the square ' + JSON.stringify(r.over));
+    check(r.soon.cls.includes('soon') && r.soon.svg && r.soon.w === 15 && r.soon.inside && r.soon.label.includes(await p.ev(`t('dueSoon')`)), 'due soon: orange clock ' + JSON.stringify(r.soon));
+    check(r.none.none, 'no due date: no mark ' + JSON.stringify(r.none));
+    check(r.inbox && r.inbox.cls.includes('overdue') && r.inbox.inside && r.inbox.w === 15 && r.inboxLabel.includes(await p.ev(`t('overdue')`)), 'Inbox button shows the mark inside it ' + JSON.stringify(r.inbox));
+    noErrors(p);
+  });
+
   await test('sort by due date: overdue first, no date at the end, other cells untouched, one undo', async () => {
     for (const phone of [false, true]) {
       const p = await open(browser, base, phone ? { width: 390, height: 844, mobile: true } : {});
