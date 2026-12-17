@@ -978,6 +978,18 @@ async function main() {
     check(k.kept === '{"format":"eisenhower-matrix","future":true}' || k.drive === '{"format":"eisenhower-matrix","future":true}', 'unreadable Drive file kept: ' + JSON.stringify(k).slice(0,200));
   });
 
+  await test('phone: help panel fits the visible screen, title and close button not under the browser bar', async () => {
+    const p = await open(browser, base, { width: 412, height: 600, mobile: true });
+    const r = await p.ev(`(()=>{openHelp();const d=document.querySelector('#helpDlg'),b=d.getBoundingClientRect(),x=document.querySelector('#helpClose').getBoundingClientRect();
+      // 100vh on phones counts the space under the browser bar; dialogs must size to the visible part (dvh)
+      const rules=[];const walk=l=>{for(const r of l){if(r.selectorText==='dialog'&&r.style.maxHeight)rules.push(r.style.maxHeight);else if(r.cssRules)walk(r.cssRules);}};
+      for(const s of document.styleSheets)walk(s.cssRules);
+      return {top:b.top,bottom:b.bottom,vh:innerHeight,closeTop:x.top,rules};})()`);
+    check(r.top >= 0 && r.bottom <= r.vh && r.closeTop >= 0, 'help inside the screen ' + JSON.stringify(r));
+    check(r.rules.length >= 2 && r.rules.every(v => v.includes('dvh')), 'dialog height follows the visible screen (dvh) ' + JSON.stringify(r.rules));
+    noErrors(p);
+  });
+
   await test('merge: the order of the device that reordered wins', async () => {
     const p = await open(browser, base);
     const r = await p.ev(`(()=>{const C=o=>JSON.parse(JSON.stringify(o)),b=C(state),ids=s=>s.tasks.map(t=>t.id).join();
