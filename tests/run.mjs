@@ -867,6 +867,16 @@ async function main() {
     await p.ev(`setTaskFont(140)`);
     const f140 = await p.ev(`parseFloat(getComputedStyle(document.querySelector('.cell .task-title')).fontSize)`);
     check(f140 > f100 * 1.3, `task font grows (${f100} -> ${f140})`);
+    await p.ev(`setTaskFont(100)`);
+    // long titles wrap (up to 3 lines) and their card grows; short titles keep the one-line card
+    const wr = await p.ev(`(()=>{
+      const mk=(id,title)=>({...state.tasks[0],id,title,cell:[0,0],steps:[],repeat:null,series:undefined,sleep:undefined});
+      state.tasks=state.tasks.concat([mk('wS','Short'),mk('wL','A long task title that cannot fit on one line of a quadrant card at all, so it must wrap '.repeat(3))]);
+      renderBoard();
+      const c=id=>document.querySelector('#board .task-card[data-task="'+id+'"]'), tt=id=>c(id).querySelector('.task-title');
+      const lh=parseFloat(getComputedStyle(tt('wL')).lineHeight);
+      return {short:c('wS').offsetHeight, long:c('wL').offsetHeight, lines:Math.round(tt('wL').clientHeight/lh), cut:tt('wL').scrollHeight>tt('wL').clientHeight+1};})()`);
+    check(wr.lines === 3 && wr.long > wr.short && wr.cut, 'long title wraps to 3 lines, card grows: ' + JSON.stringify(wr));
     await p.ev(`hideAllLabels()`);
     check(await p.ev(`[...document.querySelectorAll('#board .task-card')].filter(e=>e.offsetParent).length`) === 0, 'all hidden');
     await p.ev(`showAllLabels()`);
