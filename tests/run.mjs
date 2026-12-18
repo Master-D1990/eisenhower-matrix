@@ -870,13 +870,40 @@ async function main() {
     await p.ev(`setTaskFont(100)`);
     // long titles wrap (up to 3 lines) and their card grows; short titles keep the one-line card
     const wr = await p.ev(`(()=>{
-      const mk=(id,title)=>({...state.tasks[0],id,title,cell:[0,0],steps:[],repeat:null,series:undefined,sleep:undefined});
+      const mk=(id,title)=>({...state.tasks[0],id,title,desc:'',cell:[0,0],steps:[],repeat:null,series:undefined,sleep:undefined});
       state.tasks=state.tasks.concat([mk('wS','Short'),mk('wL','A long task title that cannot fit on one line of a quadrant card at all, so it must wrap '.repeat(3))]);
       renderBoard();
       const c=id=>document.querySelector('#board .task-card[data-task="'+id+'"]'), tt=id=>c(id).querySelector('.task-title');
       const lh=parseFloat(getComputedStyle(tt('wL')).lineHeight);
       return {short:c('wS').offsetHeight, long:c('wL').offsetHeight, lines:Math.round(tt('wL').clientHeight/lh), cut:tt('wL').scrollHeight>tt('wL').clientHeight+1};})()`);
     check(wr.lines === 3 && wr.long > wr.short && wr.cut, 'long title wraps to 3 lines, card grows: ' + JSON.stringify(wr));
+    check(await p.ev(`document.querySelector('#board .task-card[data-task="wL"]').title`) === '', 'no hover tooltip on a task card, the card shows the title');
+    // hovering a task with a description extends the card downward with the description, without shifting the cards below
+    const hv = await p.ev(`(async()=>{
+      findTask('wS').desc='Call the client\\nbefore noon'; renderBoard();
+      const c=()=>document.querySelector('#board .task-card[data-task="wS"]'), next=()=>c().nextElementSibling;
+      const y0=next()?.getBoundingClientRect().top;
+      c().dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      await new Promise(r=>setTimeout(r,400));
+      const d=c().querySelector('.card-desc'), cr=c().getBoundingClientRect(), dr=d&&d.getBoundingClientRect();
+      const res={text:d&&d.textContent, below:!!d&&(Math.abs(dr.top-cr.bottom)<3||Math.abs(dr.bottom-cr.top)<3), still:next()?.getBoundingClientRect().top===y0};
+      document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      res.closed=!c().querySelector('.card-desc');
+      document.querySelector('#board .task-card[data-task="wL"]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      await new Promise(r=>setTimeout(r,400));
+      res.noDescNoPanel=!document.querySelector('.card-desc');
+      return res;})()`);
+    check(hv.text === 'Call the client\nbefore noon' && hv.below && hv.still && hv.closed && hv.noDescNoPanel, 'hover shows the description under the card: ' + JSON.stringify(hv));
+    const up = await p.ev(`(async()=>{
+      const sc=document.querySelector('#board .task-card[data-task="wS"]').closest('.cell-scroll');
+      const last=[...sc.querySelectorAll('.task-card')].pop(); findTask(last.dataset.task).desc='Line\\n'.repeat(6)+'end'; renderBoard();
+      const box=document.querySelector('#board .task-card[data-task="'+last.dataset.task+'"]').closest('.cell-scroll'); box.scrollTop=box.scrollHeight;
+      const c=document.querySelector('#board .task-card[data-task="'+last.dataset.task+'"]');
+      c.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})); await new Promise(r=>setTimeout(r,400));
+      const d=c.querySelector('.card-desc'), dr=d.getBoundingClientRect(), br=box.getBoundingClientRect();
+      const res={up:c.classList.contains('desc-up'), inside:dr.top>=br.top-1&&dr.bottom<=br.bottom+1};
+      document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})); return res;})()`);
+    check(up.up && up.inside, 'at the bottom of a field the description opens upward and stays visible: ' + JSON.stringify(up));
     await p.ev(`hideAllLabels()`);
     check(await p.ev(`[...document.querySelectorAll('#board .task-card')].filter(e=>e.offsetParent).length`) === 0, 'all hidden');
     await p.ev(`showAllLabels()`);

@@ -261,10 +261,11 @@ select{border:1px solid var(--line);border-radius:6px;padding:3px 5px;background
 .task-card.drop-after::after{bottom:-3px}
 /* a title wraps to up to 3 lines, the card grows with it */
 .task-title{min-width:0;flex:1;overflow:hidden;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:calc(12.5px*var(--tfs,1));line-height:1.2}
-/* hovering a title cut after 3 lines unfolds it over the cards below (up to 8 lines), nothing shifts */
-.task-card.expand{z-index:6}
-.task-card.expand .task-done{position:absolute;right:5px;top:5px;width:21px;border-width:1px;margin:0;opacity:1}
-.task-card.expand .task-title{position:absolute;left:-1px;right:-1px;top:-1px;white-space:normal;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;background:var(--hover);border:1px solid var(--faint);border-radius:6px;padding:.55em 2.4em .55em .7em;box-shadow:var(--shadow);line-height:1.3;pointer-events:none}
+/* hovering a task with a description extends the card over its neighbours (downward, or upward at the bottom of a field), nothing shifts */
+.task-card.desc-open{z-index:6;border-bottom-left-radius:0;border-bottom-right-radius:0;background:var(--hover);border-color:var(--faint)}
+.card-desc{position:absolute;left:-1px;right:-1px;top:calc(100% - 1px);background:var(--hover);border:1px solid var(--faint);border-top:0;border-radius:0 0 6px 6px;box-shadow:var(--shadow);padding:.2em .7em .6em;font-size:calc(12px*var(--tfs,1));line-height:1.35;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}
+.task-card.desc-up{border-radius:0 0 6px 6px}
+.task-card.desc-up .card-desc{top:auto;bottom:calc(100% - 1px);border-top:1px solid var(--faint);border-bottom:0;border-radius:6px 6px 0 0;padding:.6em .7em .2em}
 .cell .task-title{font-size:clamp(calc(12px*var(--tfs,1)),calc(3.2cqw*var(--tfs,1)),calc(15px*var(--tfs,1)))}
 .task-meta{display:flex;align-items:center;gap:4px;flex:0 0 auto;font-size:calc(10.5px*var(--tfs,1))}
 .cell .task-meta{font-size:clamp(calc(10px*var(--tfs,1)),calc(2.4cqw*var(--tfs,1)),calc(12.5px*var(--tfs,1)))}
@@ -4449,11 +4450,6 @@ function taskCard(task){
   if(!matchMedia('(max-width:759px)').matches) el.draggable=true;
   const info=dueInfo(task.due);
   const labels=taskLabelObjects(task);
-  const parts=[task.title||t('untitled')];
-  if(task.desc) parts.push(task.desc);
-  if(info) parts.push(info.title);
-  if(labels.length) parts.unshift(t('labels')+': '+labels.map(l=>l.name).join(', '));
-  el.title=parts.join('\n');
   el.setAttribute('aria-label',(task.title||t('untitled'))+(info?' · '+info.full:'')+(labels.length?' · '+labels.map(l=>l.name).join(', '):''));
   if(labels.length){
     const stripes=document.createElement('span'); stripes.className='card-stripes';
@@ -7023,20 +7019,30 @@ function updateFavicon(){
 
 init();
 
-/* unfold a cut card title on hover (desktop) */
-let expandT=null,expandCard=null;
-function collapseCard(){clearTimeout(expandT);if(expandCard){expandCard.classList.remove('expand');expandCard=null;}}
+/* show the description of a hovered task under its card (desktop) */
+let descT=null,descCard=null;
+function closeCardDesc(){clearTimeout(descT);if(descCard){descCard.classList.remove('desc-open','desc-up');descCard.querySelector(':scope>.card-desc')?.remove();descCard=null;}}
 document.addEventListener('mouseover',e=>{
   const card=e.target.closest&&e.target.closest('#board .task-card, #inboxBody .task-card');
-  if(card===expandCard) return;
-  collapseCard();
+  if(card===descCard) return;
+  closeCardDesc();
   if(!card||document.body.classList.contains('dragging')||card.classList.contains('steps-open')) return;
-  const tt=card.querySelector('.task-title');
-  if(!tt||tt.scrollHeight<=tt.clientHeight+1) return;
-  expandT=setTimeout(()=>{expandCard=card;card.classList.add('expand');},280);
+  const desc=findTask(card.dataset.task)?.desc?.trim();
+  if(!desc) return;
+  descT=setTimeout(()=>{
+    descCard=card; card.classList.add('desc-open');
+    const d=document.createElement('div'); d.className='card-desc'; d.textContent=desc; card.append(d);
+    /* no room below inside its field: open upward instead */
+    const box=card.closest('.cell-scroll, #inboxBody'); if(!box) return;
+    const br=box.getBoundingClientRect(), cr=card.getBoundingClientRect(), h=d.offsetHeight;
+    const below=br.bottom-cr.bottom, above=cr.top-br.top;
+    if(h>below && above>below) card.classList.add('desc-up');
+    /* never taller than the room on its side: the field cuts off anything beyond */
+    const room=Math.max(above,below)-2; if(h>room) d.style.maxHeight=Math.max(room,0)+'px';
+  },280);
 });
-document.addEventListener('dragstart',collapseCard,true);
-document.addEventListener('scroll',collapseCard,true);
+document.addEventListener('dragstart',closeCardDesc,true);
+document.addEventListener('scroll',closeCardDesc,true);
 </script>
 <script>if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 </body>
