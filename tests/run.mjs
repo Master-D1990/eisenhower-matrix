@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Browser tests for Eisenhower Matrix+.
 // No dependencies: Node 22+ (built-in WebSocket and fetch) and Chrome or Chromium.
-// Run: node tests/run.mjs        (CHROME=/path/to/chrome to pick a browser, KEEP=1 to keep the profile)
+// Run: node tests/run.mjs        (CHROME=/path/to/chrome to pick a browser, KEEP=1 to keep the profile,
+//      ONLY=text for matching tests, PART=1/4 for every fourth test, to run parts side by side)
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -99,11 +100,12 @@ class Page {
 
 /* ---------- tiny test runner ---------- */
 const results = [];
-let current = null;
+let current = null, testNo = 0;
 function check(cond, msg) { if (!cond) throw new Error(msg); }
 function near(a, b, tol, msg) { check(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b} (±${tol})`); }
 async function test(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  if (process.env.PART) { const [i, n] = process.env.PART.split('/').map(Number); if (testNo++ % n !== i - 1) return; }
   const t0 = Date.now();
   try { await fn(); results.push({ name, ok: true }); console.log(`  ✓ ${name} (${Date.now() - t0} ms)`); }
   catch (e) { results.push({ name, ok: false }); console.log(`  ✗ ${name}\n      ${e.message}`); }
@@ -1471,6 +1473,147 @@ async function main() {
       check(await p.ev(`!document.querySelector('#detailDrawer').hidden`), 'details still open after typing in ' + f);
     }
     noErrors(p);
+  });
+
+  /* ---------- fixed bugs: each of these failed before its fix ---------- */
+  const CL = `const C=o=>JSON.parse(JSON.stringify(o));`;
+  const waitFor = async (p, expr, msg) => { for (let i = 0; i < 80; i++) { if (await p.ev(expr)) return; await sleep(100); } throw new Error('timeout: ' + msg); };
+  const onDrive = async p => {
+    await p.ev(`replaceWithState(blankState(),{})`); await p.ev(`addTask('mine',[0,0])`); await p.ev(`connectDrive()`);
+    await waitFor(p, `gdriveMode&&!dirty&&__drive.files.length===1`, 'connected');
+  };
+
+  await test('fixed: first edit after opening marks only the edited task as changed', async () => {
+    const p = await open(browser, base);
+    await p.ev(`replaceWithState(blankState(),{})`); await p.ev(`['A','B','C'].forEach(x=>addTask(x,[0,0]))`); await p.reload();
+    const r = await p.ev(`(async()=>{${CL}const b=C(state);await new Promise(r=>setTimeout(r,30));
+      const A=b.tasks.find(t=>t.title==='A').id;addTask('new',[1,1]);const l=C(state),r=C(b);r.tasks=r.tasks.filter(t=>t.id!==A);
+      return {stamped:b.tasks.filter(t=>l.tasks.find(x=>x.id===t.id).mod!==t.mod).length,merged:mergeStates(b,l,r).state.tasks.map(t=>t.title).sort().join()};})()`);
+    check(r.stamped === 0, `untouched tasks marked as changed: ${r.stamped}`);
+    check(r.merged === 'B,C,new', 'a task deleted on the other device stays deleted: ' + r.merged);
+    noErrors(p);
+  });
+
+  await test('fixed: a cancelled Open file or Save as keeps the Drive connection', async () => {
+    const p = await open(browser, base, { init: DRIVE_MOCK });
+    await onDrive(p);
+    const abort = `async()=>{throw new DOMException('x','AbortError')}`;
+    const steps = { 'open cancelled': `window.showOpenFilePicker=${abort};openFile()`, 'save as cancelled': `window.showSaveFilePicker=${abort};saveFileAs()`,
+      'open cancelled without file access': `window.showOpenFilePicker=undefined;openFile()`,
+      'unreadable file': `window.showOpenFilePicker=async()=>[{getFile:async()=>new File(['nonsense'],'x.json')}];openFile()`,
+      'copy downloaded': `window.showSaveFilePicker=undefined;saveFileAs()` };
+    for (const [name, js] of Object.entries(steps)) {
+      await p.ev(js); await sleep(100);
+      check(await p.ev(`gdriveMode&&!!gdrive`), name + ': still connected');
+      await p.ev(`addTask(${JSON.stringify('after ' + name)},[0,0])`);
+      await waitFor(p, `__drive.files[0].content.includes(${JSON.stringify('after ' + name)})`, name + ': edit reaches Drive');
+    }
+    // a file really chosen: this window leaves Drive, the Drive file stays as it is
+    await p.ev(`window.__w='';window.showSaveFilePicker=async()=>({name:'f.json',createWritable:async()=>({write:async d=>{__w=d;},close:async()=>{}})});saveFileAs()`);
+    check(await p.ev(`!gdriveMode&&!!fileHandle&&!dirty&&__w.includes('after copy downloaded')`), 'save as with a file switches to the file');
+    check(await p.ev(`driveBaseMem===null`), 'no merge base left behind');
+  });
+
+  await test('fixed: connecting never mixes unrelated matrices, it asks', async () => {
+    const p = await open(browser, base, { init: DRIVE_MOCK });
+    await onDrive(p);
+    const own = async () => { await p.ev(`(()=>{disconnectDrive();replaceWithState(blankState(),{});state.title='Private';addTask('PRIVATE',[0,0]);})()`); };
+    const files = () => p.ev(`__drive.files.map(f=>JSON.parse(f.content).tasks.map(t=>t.title).join()).join('|')`);
+    const answer = async sel => { // the mock answers questions with OK at once: here the button is chosen by the test
+      await p.ev(`(()=>{const d=document.querySelector('#askDlg');d.showModal=function(){this.setAttribute('open','');setTimeout(()=>{window.__q=[document.querySelector('#askText').textContent,document.querySelector('#askOk').textContent];this.returnValue='${sel}';this.close('${sel}');},0);};})()`);
+      await p.ev(`connectDrive()`); await sleep(500);
+    };
+    await own(); await answer('');
+    check(await files() === 'mine' && !await p.ev(`gdriveMode`) && await p.ev(`state.tasks[0].title`) === 'PRIVATE', 'cancel: nothing changes: ' + await files());
+    await answer('ok');
+    check(await files() === 'mine|PRIVATE' && await p.ev(`gdriveMode&&gdrive.fileId===__drive.files[1].id`), 'saved as a second matrix: ' + await files());
+    await own(); await p.ev(`__drive.files[0].modifiedTime='2099-01-01T00:00:00.000Z'`); await answer('alt');
+    check(await files() === 'mine|PRIVATE' && await p.ev(`state.tasks.map(t=>t.title).join()`) === 'mine', 'open the one in Drive: ' + await files());
+    // the same matrix is recognised, also when it is not the one changed last
+    await p.ev(`openDriveMatrix(__drive.files[1].id)`); await waitFor(p, `state.tasks[0].title==='PRIVATE'`, 'switched');
+    await p.ev(`window.__q=null;disconnectDrive();`); await p.ev(`connectDrive()`); await sleep(500);
+    check(await p.ev(`window.__q===null&&gdrive.fileId===__drive.files[1].id`), 'reconnects to its own matrix without a question');
+  });
+
+  await test('fixed: a repeat ticked off on two devices on different days stays one entry', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(async()=>{${CL}
+      const D0=localDateStr(),real=localDateStr;let off=0;localDateStr=d=>d?real(d):dAdd(D0,off);replaceWithState(blankState(),{});
+      const out={};
+      for(const stack of [false,true]){
+        off=0;state.tasks=[];state.archive=[];addTask('R',[0,0]);const x=state.tasks[0];x.day=D0;x.repeat={f:'d',n:1,...(stack?{stack:true}:{})};
+        const b=C(state);await archiveTask(x.id);const l=C(state);state=C(b);off=1;await archiveTask(x.id);const r=C(state);
+        const m=mergeStates(b,l,r).state,n=mergeStates(b,r,l).state,z=mergeStates(null,l,r).state;
+        const s=m=>m.tasks.map(t=>dDiff(D0,t.day)+(t.spawned?'s':'')).sort().join();
+        out[stack]=[s(m),s(n),s(z)].join(' ');
+      }
+      // several entries one device already had open side by side are never removed
+      const e=C(state.tasks[0]);delete e.repeat.stack;const two=C(state);two.tasks=[e,{...C(e),id:e.id+'x',day:dAdd(e.day,3)}];const t2=C(two);t2.title='other';
+      out.kept=mergeStates(two,two,t2).state.tasks.length;
+      return out;})()`);
+    check(r.false === '2 2 2', 'without stacking only the newest: ' + r.false);
+    check(r.true === '1s,2 1s,2 1s,2', 'with stacking both, one of them continues the series: ' + r.true);
+    check(r.kept === 2, 'entries that were open side by side stay');
+  });
+
+  await test('fixed: resize or swap on this device survives a merge', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(()=>{${CL}const b=C(mergeStates(null,state,state).state),r=C(b);r.tasks[0].title='edited there';r.tasks.push({...C(b.tasks[1]),id:'R_new',title:'new there'});
+      const size=resizeStateCore(C(b),4,5,LANG),swap=transposeStateCore(resizeStateCore(C(b),2,3,LANG));
+      const f=l=>{const m=mergeStates(b,l,r);return {shape:[m.state.swapped,m.state.rows,m.state.cols].join(),want:[l.swapped,l.rows,l.cols].join(),edit:m.state.tasks.some(t=>t.title==='edited there'),n:m.state.tasks.length-b.tasks.length,conf:m.conflicts,
+        labels:JSON.stringify(m.state.rowLabels)===JSON.stringify(l.rowLabels),cells:l.tasks.every(t=>JSON.stringify(m.state.tasks.find(x=>x.id===t.id).cell)===JSON.stringify(t.cell))};};
+      const both=mergeStates(b,resizeStateCore(C(b),4,4,LANG),resizeStateCore(C(b),2,2,LANG)).state;
+      return {size:f(size),swap:f(swap),both:both.rows};})()`);
+    for (const k of ['size', 'swap']) check(r[k].shape === r[k].want && r[k].edit && r[k].n === 1 && r[k].conf === 0 && r[k].labels && r[k].cells, k + ': ' + JSON.stringify(r[k]));
+    check(r.both === 2, 'changed on both sides: the one in Drive wins');
+  });
+
+  await test('fixed: the offline copy of the app is not replaced by the privacy page', async () => {
+    const p = await open(browser, base);
+    await p.ev(`navigator.serviceWorker.ready.then(()=>1)`); await p.reload(); await p.goto(base + 'privacy.html'); await sleep(300);
+    const r = await p.ev(`(async()=>{const has=async k=>{const x=await caches.match(k);return x?(await x.text()).includes('id="board"'):null;};return {app:await has('./'),privacy:await has('privacy.html')};})()`);
+    check(r.app === true, 'the app page is still the app'); check(r.privacy === false, 'the privacy page has its own copy');
+  });
+
+  await test('fixed: coins are paid once for one task, undo takes them back also after a sync', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(async()=>{${CL}replaceWithState(blankState(),{});setCoinsEnabled(true);addTask('T',[0,0]);const id=state.tasks[0].id;setTaskCoins(id,5);
+      const o={},b0=C(state),other=s=>{const x=C(s);x.title='other';return x;},bal=m=>m.state.coins.balance+'/'+m.state.coins.log.length;
+      await archiveTask(id);const l=C(state);state=C(b0);await archiveTask(id);o.twice=bal(mergeStates(b0,l,C(state)));
+      const b=C(state);undo();o.undone=bal(mergeStates(b,C(state),other(b)));
+      await archiveTask(id);o.again=bal(mergeStates(b,C(state),other(b)));
+      restoreArchive(id);const back=C(state);await archiveTask(id);o.restored=bal(mergeStates(b,C(state),other(b)));o.ids=new Set(state.coins.log.map(x=>x.id)).size;
+      // entries that only fell out of the full log are not taken back
+      const full=C(b);full.coins.log=Array.from({length:MAX_COIN_LOG},(_,i)=>({id:'n'+i,at:new Date(Date.UTC(2020,0,1)+i*1000).toISOString(),amount:1,text:'',taskId:null}));full.coins.balance=MAX_COIN_LOG;
+      const fl=C(full);fl.coins.log=fl.coins.log.slice(1).concat({id:'z',at:'2026-01-01T00:00:00.000Z',amount:1,text:'',taskId:null});fl.coins.balance++;
+      o.full=bal(mergeStates(full,fl,other(full)));return o;})()`);
+    check(r.twice === '5/1', 'ticked on two devices: ' + r.twice);
+    check(r.undone === '0/0', 'undone after the sync: ' + r.undone);
+    check(r.again === '5/1', 'undone and ticked again: ' + r.again);
+    check(r.restored === '5/3' && r.ids === 3, 'restored and ticked again: ' + r.restored);
+    check(r.full === '2001/2000', 'full log: ' + r.full);
+  });
+
+  await test('fixed: a series goes on after several ticks on one day and after deleting its newest stacked entry', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(async()=>{replaceWithState(blankState(),{});const D0=localDateStr(),real=localDateStr;let off=0;localDateStr=d=>d?real(d):dAdd(D0,off);
+      addTask('R',[0,0]);state.tasks[0].day=D0;state.tasks[0].repeat={f:'d',n:1,fromDone:true};const days=[];
+      for(let i=0;i<5&&state.tasks[0];i++){days.push(dDiff(D0,state.tasks[0].day));await archiveTask(state.tasks[0].id);}
+      state.tasks=[];state.archive=[];addTask('S',[0,0]);const x=state.tasks[0];x.day=dAdd(D0,-2);x.repeat={f:'d',n:1,stack:true,left:9};checkRepeats();
+      const show=()=>state.tasks.map(t=>dDiff(D0,t.day)+(t.spawned?'s':'')).join();const o={days:days.join(),before:show()};
+      deleteTask(state.tasks.find(t=>!t.spawned).id);checkRepeats();o.deleted=show();off=1;checkRepeats();o.next=show();o.left=state.tasks.at(-1).repeat.left;
+      for(const t of [...state.tasks].reverse())deleteTask(t.id);off=5;checkRepeats();o.end=show();return o;})()`);
+    check(r.days === '0,1,2,3,4', 'counted from completion: ' + r.days);
+    check(r.before === '-2s,-1s,0' && r.deleted === '-2s,-1', `deleted entry does not come back: ${r.before} -> ${r.deleted}`);
+    check(r.next === '-2s,-1s,1' && r.left === 6, `next day continues: ${r.next}, left ${r.left}`);
+    check(r.end === '', 'all entries deleted: the series is over');
+  });
+
+  await test('fixed: merging more labels or steps than allowed keeps the merge', async () => {
+    const p = await open(browser, base);
+    const r = await p.ev(`(()=>{${CL}const b=C(state),l=C(b),r=C(b);const f=(s,k)=>{while(s.labels.length<MAX_LABELS)s.labels.push({id:k+s.labels.length,name:k,color:'#123456'});s.tasks[0].steps=Array.from({length:40},(_,i)=>({id:k+i,title:k,coins:0}));};
+      f(l,'a');f(r,'b');r.tasks[1].title='edited there';const m=mergeStates(b,l,r);return {labels:m.state.labels.length,steps:m.state.tasks[0].steps.length,edit:m.state.tasks[1].title,conf:m.conflicts>0};})()`);
+    check(r.labels === 50 && r.steps === 50 && r.edit === 'edited there' && r.conf, JSON.stringify(r));
   });
 
   await browser.send('Browser.close').catch(() => {});

@@ -1020,7 +1020,7 @@ body.no-inbox #inbox,body.no-inbox #mobileInboxBtn,body.no-inbox .picker-inbox{d
   <p class="coin-rule" data-i18n="coinsRule"></p>
   <div class="dlg-foot"><button class="btn" value="" data-i18n="cancel"></button><span class="spacer"></span><button class="btn" type="button" id="coinAskNone" data-i18n="coinAskNone"></button></div>
 </form></dialog>
-<dialog id="askDlg" class="ask-dlg"><form method="dialog"><p id="askText"></p><div class="dlg-foot"><span class="spacer"></span><button class="btn" id="askCancel" value="" data-i18n="cancel"></button><button class="btn primary" id="askOk" value="ok">OK</button></div></form></dialog>
+<dialog id="askDlg" class="ask-dlg"><form method="dialog"><p id="askText"></p><div class="dlg-foot"><span class="spacer"></span><button class="btn" id="askCancel" value="" data-i18n="cancel"></button><button class="btn" id="askAlt" value="alt" hidden></button><button class="btn primary" id="askOk" value="ok">OK</button></div></form></dialog>
 <dialog id="helpDlg">
   <div class="dlg-head"><h2 data-i18n="helpH"></h2><button class="dlg-close" id="helpClose" aria-label="Close">✕</button></div>
   <p class="intro" data-i18n="helpIntro"></p>
@@ -1256,6 +1256,8 @@ de:{
   gdriveConnected:n=>'Mit Google Drive verbunden: '+n,
   gdriveDisconnected:'Google Drive getrennt',
   gdriveLoading:'Google wird geladen, bitte nochmals klicken',
+  gdriveOwnAsk:n=>`Die Matrix in diesem Fenster ist noch nicht in deinem Google Drive. Dort liegt bereits «${n}». Als zweite Matrix speichern oder «${n}» öffnen? Öffnen ersetzt die Matrix in diesem Fenster.`,
+  gdriveOwnSave:'Als zweite speichern', gdriveOwnOpen:'Die aus Drive öffnen',
   gdriveExistingAsk:'In deinem Google Drive gibt es bereits eine Matrix. OK = diese laden, Abbrechen = die aktuelle Matrix dorthin speichern.',
   gdriveConflict:'Die Datei in Google Drive wurde inzwischen auf einem anderen Gerät geändert. OK = die Version aus Drive laden (deine letzten Änderungen hier gehen verloren), Abbrechen = mit deiner Version überschreiben.',
   gdriveContinueAsk:'Die Datei in Google Drive ist neuer als der lokale Stand. OK = Version aus Drive laden, Abbrechen = lokalen Stand behalten und hochladen.',
@@ -1413,6 +1415,8 @@ en:{
   gdriveConnected:n=>'Connected to Google Drive: '+n,
   gdriveDisconnected:'Google Drive disconnected',
   gdriveLoading:'Loading Google, please click again',
+  gdriveOwnAsk:n=>`The matrix in this window is not in your Google Drive yet. "${n}" is already there. Save this one as a second matrix, or open "${n}"? Opening replaces the matrix in this window.`,
+  gdriveOwnSave:'Save as a second one', gdriveOwnOpen:'Open the one in Drive',
   gdriveExistingAsk:'There is already a matrix in your Google Drive. OK = load it, Cancel = save the current matrix there.',
   gdriveConflict:'The file in Google Drive was changed on another device. OK = load the version from Drive (your recent changes here will be lost), Cancel = overwrite with your version.',
   gdriveContinueAsk:'The file in Google Drive is newer than the local version. OK = load the version from Drive, Cancel = keep the local version and upload it.',
@@ -2237,7 +2241,7 @@ function mergeSteps(bs,ls,rs){
     if(!R.has(id)){const at=prev?ids.indexOf(prev)+1:ids.length;ids.splice(at,0,id);}
     prev=id;
   }
-  const out=ids.map(pick).filter(Boolean).map(s=>({...s}));
+  const out=ids.map(pick).filter(Boolean).slice(0,MAX_STEPS).map(s=>({...s}));
   return out.length?out:undefined;
 }
 /* labels of one task changed on two devices: added on either side are kept, removed on either side are gone */
@@ -2316,15 +2320,21 @@ function mergeEntry(be,le,re){
 function mergeStates(base,local,remote){
   let b=base?cloneState(base):null;
   let l=cloneState(local);
-  const r=remote;
+  let r=remote;
   const hasBase=!!b;
   let conflicts=0;
 
-  /* structure first: bring local (and base) into the structure of remote */
-  if(l.swapped!==r.swapped) l=transposeStateCore(l);
-  if(b&&b.swapped!==r.swapped) b=transposeStateCore(b);
-  if(l.rows!==r.rows||l.cols!==r.cols) l=resizeStateCore(l,r.rows,r.cols,LANG);
-  if(b&&(b.rows!==r.rows||b.cols!==r.cols)) b=resizeStateCore(b,r.rows,r.cols,LANG);
+  /* structure first: all three get the same size and axes. The side that changed them wins, both changed: remote */
+  const shape=st=>[!!st.swapped,st.rows,st.cols].join();
+  const reshape=(st,to)=>{
+    if(!!st.swapped!==!!to.swapped) st=transposeStateCore(st);
+    return st.rows!==to.rows||st.cols!==to.cols?resizeStateCore(st,to.rows,to.cols,LANG):st;
+  };
+  if(b&&shape(r)===shape(b)&&shape(l)!==shape(b)){ r=reshape(r,l); b=reshape(b,l); }
+  else{
+    if(b&&shape(l)!==shape(b)&&shape(l)!==shape(r)) conflicts++;
+    l=reshape(l,r); if(b) b=reshape(b,r);
+  }
 
   /* three-way per scalar; with no base remote wins unless it is undefined */
   const three=(bv,lv,rv,countConflict)=>{
@@ -2378,6 +2388,24 @@ function mergeStates(base,local,remote){
     }
     if(pick) chosen.set(id,pick); else chosen.delete(id);
   }
+  /* a series has one entry that makes the next. Ticked off on two devices on different days, each made its own:
+     the newest goes on, the older one goes (with stacking it stays, but makes no next).
+     Entries one device already had open side by side are left alone. */
+  const openOn=[l,r].map(st=>new Set(st.tasks.map(e=>e.id))), series=new Map();
+  for(const c of chosen.values()){
+    const e=c.entry;
+    if(c.place!=='tasks'||!e.repeat||e.spawned) continue;
+    const k=e.series||e.id; if(!series.has(k)) series.set(k,[]);
+    series.get(k).push(e);
+  }
+  for(const list of series.values()){
+    list.sort((x,y)=>repeatAnchor(y).localeCompare(repeatAnchor(x)));
+    const newest=list[0];
+    for(const e of list.slice(1)){
+      if(openOn.some(ids=>ids.has(e.id)&&ids.has(newest.id))) continue;
+      if(e.repeat.stack) chosen.set(e.id,{place:'tasks',entry:{...e,spawned:true}}); else chosen.delete(e.id);
+    }
+  }
   /* order: the side that changed it wins; only when both reordered, the remote order leads */
   const orderList=(place,localList,remoteList,baseList)=>{
     // compare only entries present on all three sides: added or removed tasks are not a reorder
@@ -2428,6 +2456,7 @@ function mergeStates(base,local,remote){
   for(const x of labelList(r)) takeLabel(x);
   for(const x of labelList(l)) takeLabel(x);
   for(const v of labelChosen.values()) labels.push(cloneState(v));
+  if(labels.length>MAX_LABELS){labels.length=MAX_LABELS;conflicts++;}   // too many together: the rest goes, the merge stays
 
   /* coins */
   const lc=l.coins||{},rc=r.coins||{},bc=b?(b.coins||{}):null;
@@ -2453,26 +2482,24 @@ function mergeStates(base,local,remote){
   for(const x of lc.rewards||[]) takeReward(x);
   for(const v of rewardChosen.values()) rewards.push(cloneState(v));
 
-  /* log: union by id, sorted by at, capped like the validator */
-  const logById=new Map();
-  for(const x of rc.log||[]) logById.set(x.id,x);
-  for(const x of lc.log||[]) if(!logById.has(x.id)) logById.set(x.id,x);
-  if(bc) for(const x of bc.log||[]) if(!logById.has(x.id)) logById.set(x.id,x);
-  let log=[...logById.values()].sort((x,y)=>Date.parse(x.at)-Date.parse(y.at));
-  if(log.length>MAX_COIN_LOG) log=log.slice(-MAX_COIN_LOG);
-
-  /* balance: base plus every log entry that is new on either side */
-  let balance;
-  if(bc){
-    balance=bc.balance||0;
-    const baseIds=new Set((bc.log||[]).map(x=>x.id));
-    // an entry new on both sides (the same step ticked on two devices) counts once
-    for(const x of logById.values()) if(!baseIds.has(x.id)) balance+=Number(x.amount)||0;
-  }else{
-    balance=rc.balance||0;
-    const remoteIds=new Set((rc.log||[]).map(x=>x.id));
-    for(const x of lc.log||[]) if(!remoteIds.has(x.id)) balance+=Number(x.amount)||0;
+  /* log: three-way per id, sorted by at, capped like the validator. An entry gone on one side was undone there,
+     unless it only fell out of the full log. The balance follows the log; an entry new on both sides counts once. */
+  const logIdx=c=>new Map((c&&c.log||[]).map(x=>[x.id,x]));
+  const lLog=logIdx(lc),rLog=logIdx(rc),bLog=bc?logIdx(bc):null;
+  const fellOut=(c,x)=>(c.log||[]).length>=MAX_COIN_LOG&&Date.parse(x.at)<=Date.parse(c.log[0].at);
+  let log=[], balance=(bc||rc).balance||0;
+  for(const id of new Set([...(bLog?bLog.keys():[]),...rLog.keys(),...lLog.keys()])){
+    const be=bLog?bLog.get(id):undefined;
+    let le=lLog.get(id),re=rLog.get(id);
+    if(be&&!le&&fellOut(lc,be)) le=be;
+    if(be&&!re&&fellOut(rc,be)) re=be;
+    const pick=!be?re||le:entryEqual(le,be)?re:entryEqual(re,be)?le:re||le;
+    if(pick) log.push(pick);
+    const counted=bLog?be:re;   // already in the balance this starts from
+    balance+=(pick?Number(pick.amount)||0:0)-(counted?Number(counted.amount)||0:0);
   }
+  log.sort((x,y)=>Date.parse(x.at)-Date.parse(y.at));
+  if(log.length>MAX_COIN_LOG) log=log.slice(-MAX_COIN_LOG);
   balance=clamp(Math.round(balance),0,MAX_COIN_BALANCE);
   const qj=c=>c&&c.quick?JSON.stringify(c.quick):undefined;
   const quickJ=bc?three(qj(bc),qj(lc),qj(rc),true):(qj(rc)===undefined?qj(lc):qj(rc));
@@ -2652,9 +2679,23 @@ async function driveList(){
   return (j&&Array.isArray(j.files)?j.files:[]).filter(f=>f&&f.id&&MATRIX_EXT_RE.test(f.name||''))
     .sort((a,b)=>String(b.modifiedTime||'').localeCompare(String(a.modifiedTime||'')));
 }
-/* a new device takes the matrix changed last; the others are one click away in the menu */
+/* two copies of the same matrix share tasks or labels (their ids are random; the example labels are not) */
+function relatedStates(a,b){
+  const ids=st=>[...st.tasks,...st.archive,...st.labels].map(x=>x.id).filter(id=>id!=='l_work'&&id!=='l_private');
+  const seen=new Set(ids(a));
+  return ids(b).some(id=>seen.has(id));
+}
+/* the Drive file to connect with: a new device takes the matrix changed last (the others are one click away in the
+   menu), a window with its own matrix takes the file of that matrix; own = it is in none of the files */
 async function driveFind(){
-  return (await driveList())[0]||null;
+  const files=await driveList();
+  if(!files.length||exampleMode||!(state.tasks.length||state.archive.length)) return {meta:files[0]||null,own:false};
+  for(const f of files.slice(0,10)){
+    const text=await driveRead(f.id);
+    let st=null; try{ st=parseFileText(text); }catch(e){ continue; }
+    if(relatedStates(state,st)) return {meta:f,own:false};
+  }
+  return {meta:files[0],own:true};
 }
 async function driveRename(id,name){
   const r=await driveFetch(DRIVE_API+'/'+encodeURIComponent(id)+'?fields=id,name,version,modifiedTime',
@@ -2885,13 +2926,16 @@ async function driveSave(){
   if(gdriveSaving){gdriveAgain=true;return;}
   if(!hasDriveAuth()){setDriveStatus('auth');return;}
   gdriveSaving=true; gdriveAgain=false;
+  const id=gdrive.fileId, left=()=>!gdriveMode||!gdrive||gdrive.fileId!==id;   // another matrix or file was opened meanwhile
   let rev=stateRev;
   gdriveStatusState='saving'; refreshHeader();
   try{
-    const meta=await driveMeta(gdrive.fileId);
+    const meta=await driveMeta(id);
+    if(left()) return;
     let mergedConflicts=null;
     if(meta&&meta.version&&gdrive.version&&meta.version!==gdrive.version){
-      const remoteText=await driveRead(gdrive.fileId);
+      const remoteText=await driveRead(id);
+      if(left()) return;
       let merged=null;
       try{
         merged=mergeWithRemote(remoteText);
@@ -2909,7 +2953,8 @@ async function driveSave(){
     }
     const stamp=isoNow();
     const text=JSON.stringify({...state,savedAt:stamp});
-    const upd=await driveUpdate(gdrive.fileId,text);
+    const upd=await driveUpdate(id,text);
+    if(left()) return;
     state.savedAt=stamp;
     saveDriveBase(text);
     let name=(upd&&upd.name)||gdrive.name, version=(upd&&upd.version)||gdrive.version;
@@ -2917,6 +2962,7 @@ async function driveSave(){
     if(name!==want){   // the title changed: the file name follows, so the list of matrices shows it
       try{ const rn=await driveRename(gdrive.fileId,want); name=(rn&&rn.name)||want; version=(rn&&rn.version)||version; }
       catch(e){ if(e&&(e.status===401||e.status===404)) throw e; }
+      if(left()) return;
       const f=driveFiles.find(x=>x.id===gdrive.fileId); if(f) f.name=name;
     }
     saveDriveConn({fileId:gdrive.fileId,name,version});
@@ -2925,6 +2971,7 @@ async function driveSave(){
     gdriveStatusState='saved'; gdriveLastOk=Date.now();
     if(mergedConflicts!==null) mergedToast(mergedConflicts);
   }catch(e){
+    if(left()) return;
     if(e&&e.status===401){clearGdriveToken();gdriveStatusState='auth';}
     else if(e&&e.status===404){
       gdriveAgain=false; driveCurrentGone();
@@ -3011,12 +3058,19 @@ async function connectDrive(){
   if(!driveAvailable()) return;
   if(!gisLoaded()){loadGis().catch(()=>{});toast(t('gdriveLoading'));return;}
   try{ await getToken(true); }catch(e){ toast(t('gdriveAuthFail')); return; }
-  let meta=null;
-  try{ meta=await driveFind(); }catch(e){ handleDriveError(e); return; }
+  let meta=null, takeDrive=exampleMode;   // the example (new device, or site data cleared) is never mixed into the own matrix
+  try{
+    const found=await driveFind();
+    meta=found.meta;
+    if(found.own){
+      const a=await ask(t('gdriveOwnAsk',driveFileTitle(meta.name)),{ok:t('gdriveOwnSave'),alt:t('gdriveOwnOpen')});
+      if(!a) return;
+      if(a==='alt') takeDrive=true; else meta=null;
+    }
+  }catch(e){ handleDriveError(e); return; }
   try{
     keepStorage();
     if(meta){
-      const wasExample=exampleMode;
       const text=await driveRead(meta.id);
       let next=null;
       try{ next=parseFileText(text); }catch(e){ next=null; keepUnreadableDrive(text); }
@@ -3025,8 +3079,8 @@ async function connectDrive(){
       const conn={fileId:meta.id,name:meta.name||GDRIVE_FILE_NAME,version:meta.version||''};
       if(!same){
         let merged=null;
-        if(next&&exampleMode){
-          merged={state:next,conflicts:0};   // the example (new device, or site data cleared) is never mixed into the own matrix
+        if(next&&takeDrive){
+          merged={state:next,conflicts:0};
         }else if(next){
           try{ merged=mergeStates(loadDriveBaseState(),state,next); }
           catch(err){ console.warn('drive merge failed',err); }
@@ -3049,7 +3103,7 @@ async function connectDrive(){
           }
           dirty=false; lastSaveError=false; setLocalAt(Date.now()); saveLocal();
           setDriveStatus('saved');
-          if(wasExample) toast(t('gdriveConnected',conn.name)); else mergedToast(merged.conflicts);
+          if(takeDrive) toast(t('gdriveConnected',conn.name)); else mergedToast(merged.conflicts);
           refreshDriveUi();
           return;
         }
@@ -4001,6 +4055,13 @@ function pushCoinLog(amount,text,taskId=null,id=null){
   const c=coinsState();
   c.log.push({id:id||uid(),at:isoNow(),amount:Math.round(amount),text:String(text||'').slice(0,MAX_COIN_TEXT),taskId:taskId||null});
   if(c.log.length>MAX_COIN_LOG) c.log=c.log.slice(-MAX_COIN_LOG);
+}
+/* log id of ticking off or restoring a task, numbered per task: two devices doing the same write the same id */
+function taskLogId(task,kind){
+  const prefix=task.id.slice(0,40)+'-'+kind;
+  let n=0;
+  for(const x of coinsState().log) if(x.id.startsWith(prefix)) n=Math.max(n,(Number(x.id.slice(prefix.length))||0)+1);
+  return prefix+n;
 }
 function renderCoinsHeader(){
   const c=coinsState(), on=coinsOn();
@@ -5614,10 +5675,11 @@ async function archiveTask(id){
   const before=coinsState().balance;
   leaveExample();
   let nextDate=nextOnDone(task);
-  /* the next entry is named after its day: when that is the day of the entry just ticked off
+  /* the next entry is named after its day: when that day was already ticked off, now or earlier
      (e.g. tomorrow's entry ticked today without a date), take the following occurrence */
   const ownDay=d=>(task.series||task.id).slice(0,MAX_ID-9)+'_'+d.replace(/-/g,'');
-  for(let g=0;nextDate&&ownDay(nextDate)===task.id&&g<400;g++){
+  const ticked=id=>id===task.id||state.archive.some(x=>x.id===id);
+  for(let g=0;nextDate&&ticked(ownDay(nextDate))&&g<400;g++){
     nextDate=nextOccurrence(nextDate,task.repeat);
     if(task.repeat.until&&nextDate>task.repeat.until) nextDate=null;
   }
@@ -5631,7 +5693,7 @@ async function archiveTask(id){
       if(nextTask) state.tasks.splice(i,0,nextTask);
     }
     state.archive.push({id:task.id,title:task.title,desc:task.desc,due:task.due,created:task.created,doneAt:isoNow(),fromCell:task.cell?[task.cell[0],task.cell[1]]:null,at:Array.isArray(task.at)?task.at.slice():null,labels:Array.isArray(task.labels)?task.labels.slice():[],coins:gain,...(withSteps?{steps:cloneState(task.steps)}:{})});
-    if(gain>0){const c=coinsState();c.balance=Math.min(MAX_COIN_BALANCE,c.balance+gain);pushCoinLog(gain,task.title,task.id);}
+    if(gain>0){const c=coinsState();c.balance=Math.min(MAX_COIN_BALANCE,c.balance+gain);pushCoinLog(gain,task.title,task.id,taskLogId(task,'done'));}
   },{archive:true,detail:true});
   if(ui.detailId===id) closeDetail();
   playSound('done');
@@ -5654,12 +5716,22 @@ function restoreArchive(id){
       const taken=Math.min(coins,c.balance);
       c.balance-=taken;
       const text=item.title+' '+t('coinsRestoredSuffix')+(taken<coins?' '+t('coinsPartial',taken,coins):'');
-      pushCoinLog(-taken,text,item.id);
+      pushCoinLog(-taken,text,item.id,taskLogId(item,'back'));
     }
   },{archive:true,header:true});
   ui.expandedArchive?.delete(id);
   playSound('move');
   toast(t('restored'));
+}
+/* the newest stacked entry makes the next ones: deleted, the newest open one left takes that over,
+   without bringing back the deleted day. With no other open entry the series is over. */
+function handOverSeries(task){
+  const r=task.repeat; if(!r||!r.stack||task.spawned) return;
+  const heir=seriesMates(task).sort((a,b)=>repeatAnchor(b).localeCompare(repeatAnchor(a)))[0]; if(!heir) return;
+  const day=repeatAnchor(task), since=heir.repeat.since;
+  delete heir.spawned;
+  heir.repeat={...heir.repeat,since:since&&since>day?since:day};
+  if(r.left!==undefined) heir.repeat.left=r.left;
 }
 /* deleting asks no question (a browser may block confirm dialogs silently); the toast offers undo instead */
 function deleteArchived(id){
@@ -5670,9 +5742,9 @@ function deleteArchived(id){
   toast(t('deleted'),{label:t('undoAction'),fn:undo});
 }
 function deleteTask(id){
-  if(!findTask(id)) return;
+  const task=findTask(id); if(!task) return;
   leaveExample();
-  commit(()=>{state.tasks=state.tasks.filter(x=>x.id!==id);});
+  commit(()=>{handOverSeries(task);state.tasks=state.tasks.filter(x=>x.id!==id);});
   if(ui.detailId===id) closeDetail();
   playSound('delete');
   toast(t('deleted'),{label:t('undoAction'),fn:undo});
@@ -5989,13 +6061,13 @@ function replaceWithState(next,{dirty:newDirty=false,handle=null,autoWrite:newAu
   taskModSnap=taskModMap();
 }
 /* questions in the page instead of confirm()/alert(): installed Chrome apps sometimes drop those popups silently.
-   Resolves true for OK; Cancel, Escape or a second question while one is open resolve false. */
-function ask(text,{cancel=true}={}){
+   Resolves true for OK, 'alt' for a second choice; Cancel, Escape or a second question while one is open resolve false. */
+function ask(text,{cancel=true,ok='OK',alt=''}={}){
   const d=$('#askDlg');
   if(d.open){d.returnValue='';d.close();}
-  $('#askText').textContent=text; $('#askCancel').hidden=!cancel; d.returnValue='';
+  $('#askText').textContent=text; $('#askCancel').hidden=!cancel; $('#askOk').textContent=ok; $('#askAlt').textContent=alt; $('#askAlt').hidden=!alt; d.returnValue='';
   return new Promise(res=>{
-    d.addEventListener('close',()=>res(d.returnValue==='ok'),{once:true});
+    d.addEventListener('close',()=>res(d.returnValue==='alt'?'alt':d.returnValue==='ok'),{once:true});
     d.showModal(); $('#askOk').focus();
   });
 }
@@ -6011,7 +6083,7 @@ async function readPickedFile(handle){
 }
 async function openFile(){
   if(!await confirmDiscard()) return;
-  leaveDriveMode();
+  /* Drive is left only when a file was really opened: a cancelled or failed choice changes nothing */
   if(window.showOpenFilePicker){
     let handle,text,fileAt=null;
     try{
@@ -6025,6 +6097,7 @@ async function openFile(){
     }
     let next;
     try{next=parseFileText(text);}catch(err){ask(t('invalidFile')+'\n\n'+err.message,{cancel:false});return;}
+    leaveDriveMode();
     replaceWithState(next,{dirty:false,handle,autoWrite:autoSavePref,localAt:fileAt});
     pendingHandle=null; hideContinueBar(); await idbSetHandle(handle);
     toast(t('opened')+': '+(next.title||t('appTitle')));
@@ -6048,18 +6121,18 @@ async function saveFile(opts={}){
     await driveSave();
     return;
   }
-  if(asNew) leaveDriveMode();
-  const stamp=isoNow();
-  const data=JSON.stringify({...state,savedAt:stamp});
   if(window.showSaveFilePicker){
+    let h=fileHandle;
     try{
-      if(!fileHandle||asNew){
-        const h=await showSaveFilePicker({suggestedName:fileName('.matrix.json'),types:pickerTypes()});
+      if(!h||asNew){
+        h=await showSaveFilePicker({suggestedName:fileName('.matrix.json'),types:pickerTypes()});
         if(await refuseIfElsewhere(h)) return;
-        if(asNew||!fileHandle) fileHandle=h;
       }
-      await ensureWritePermission(fileHandle,true);
-      const w=await fileHandle.createWritable(); await w.write(data); await w.close();
+      await ensureWritePermission(h,true);
+      const stamp=isoNow(), data=JSON.stringify({...state,savedAt:stamp});
+      const w=await h.createWritable(); await w.write(data); await w.close();
+      if(asNew) leaveDriveMode();   // only now: a cancelled or failed save keeps the Drive connection
+      fileHandle=h;
       state.savedAt=stamp;
       dirty=false; lastSaveError=false; stateRev++;
       if(enableAuto){setAutoSavePref(true);autoWrite=true;}
@@ -6070,13 +6143,16 @@ async function saveFile(opts={}){
     }catch(err){
       if(err&&err.name==='AbortError') return;
       console.warn(err);
-      if(fileHandle) lastSaveError=true;
+      if(fileHandle&&fileHandle===h) lastSaveError=true;
       refreshHeader(); toast(t('saveFail'));
     }
     return;
   }
-  downloadBlob(new Blob([data],{type:'application/json'}),fileName('.matrix.json'));
-  state.savedAt=stamp; dirty=false; lastSaveError=false; setLocalAt(Date.now()); saveLocal(); refreshHeader(); toast(t('downloaded')+fileName('.matrix.json'));
+  const stamp=isoNow();
+  downloadBlob(new Blob([JSON.stringify({...state,savedAt:stamp})],{type:'application/json'}),fileName('.matrix.json'));
+  // a download is a copy: with Drive the matrix stays connected and keeps its own save state
+  if(!gdriveMode){ state.savedAt=stamp; dirty=false; lastSaveError=false; setLocalAt(Date.now()); saveLocal(); refreshHeader(); }
+  toast(t('downloaded')+fileName('.matrix.json'));
 }
 async function saveFileAs(){ return saveFile({asNew:true}); }
 async function toggleAutoSave(){
@@ -6967,6 +7043,7 @@ function init(){
   setExampleMode(!restored||wasExample);
   dirty=false; fileHandle=null; autoWrite=false;
   if(!Array.isArray(state.labels)) state.labels=[];
+  taskModSnap=taskModMap();   // the first edit compares with this: only what it changed gets a new time
   loadWorkspace();
   ui.mobileCell=null; ui.detailId=null; ui.archiveOpen=false; ui.search=''; ui.archiveQuery='';
   ui.inboxOpen=initialInboxOpen();
